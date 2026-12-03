@@ -1,0 +1,90 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-244",
+  "summary": "Add OIDC PyPI publish and GitHub Release workflow",
+  "workstream": "infrastructure",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-244/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    ".github/workflows/publish-pypi.yml"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "outcome": "Add automated OIDC PyPI Trusted Publishing and GitHub Release GitHub Actions workflow (.github/workflows/publish-pypi.yml) for semcod/goal without altering pyproject.toml, VERSION, ci.yml, or main branch protection.",
+    "acceptedBaseSha": "6488061c4503856db572c11c3e9aae3d4851185d",
+    "targetBranch": "main",
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "architecture": {
+      "status": "accepted",
+      "decision": "Isolate PyPI Trusted Publishing and GitHub Release automation in .github/workflows/publish-pypi.yml triggered on v* tags and manual workflow_dispatch (with explicit publish boolean gate), running python -m pytest and .github/tests before build, twine check, and pypa/gh-action-pypi-publish.",
+      "components": [
+        {
+          "name": "pypi-publish-workflow",
+          "paths": [
+            ".github/workflows/publish-pypi.yml"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "rollback": "Revert the workflow addition through protected review; existing local Makefile/goal publishing remains unchanged.",
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      }
+    },
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Do not modify pyproject.toml, VERSION, goal/__init__.py, uv.lock, or .github/workflows/ci.yml",
+      "Do not modify main branch protection rulesets or .governance/required-checks.json",
+      "Do not modify or remove foreign worktree ticket-241 or its lease"
+    ],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -c \"import yaml, pathlib; data = yaml.safe_load(pathlib.Path('.github/workflows/publish-pypi.yml').read_text()); assert set(data['jobs']) == {'build-and-verify', 'publish-pypi', 'github-release'}\"",
+          "python3 -m unittest discover -s .github/tests -v"
+        ],
+        "evidence": "publish-pypi.yml parses cleanly and required main protection tests remain green."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/",
+          "python -m build && twine check dist/*"
+        ],
+        "evidence": "Unit tests and sdist/wheel metadata verification pass before any upload step."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "./project/governance-check.sh --base origin/main",
+          "wellman check"
+        ],
+        "evidence": "Repository governance and Wellman standards compliance checks pass."
+      }
+    ]
+  }
+}
