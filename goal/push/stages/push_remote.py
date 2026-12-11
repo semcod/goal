@@ -45,7 +45,7 @@ def _print_push_header(branch: str, yes: bool, remote: str = "origin") -> None:
         echo_auto("Pushing to remote (--all mode)")
 
 
-def _remote_tag_commit(remote: str, tag_name: str) -> Optional[str]:
+def _remote_tag_commit(remote: str, tag_name: str) -> str | None:
     """Commit the tag names on *remote* (peeled), or None when absent/unknown."""
     result = run_git(
         "ls-remote", remote, f"refs/tags/{tag_name}", f"refs/tags/{tag_name}^{{}}"
@@ -89,7 +89,8 @@ def _push_tag_if_needed(
         from goal.publish.github_fallback import publish_draft_release
 
         publish_draft_release(tag_name, remote)
-    except Exception as exc:  # the tag is pushed; a draft can be published later
+    except (ImportError, OSError, subprocess.SubprocessError) as exc:
+        # The tag is pushed; a draft can still be published later.
         click.echo(click.style(f"⚠  Draft release check skipped: {exc}", fg="yellow"))
     return True
 

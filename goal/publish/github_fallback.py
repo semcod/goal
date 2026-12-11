@@ -203,7 +203,7 @@ def _gh_stdout(args: list[str]) -> str | None:
     """Run gh and return its stdout, or None when it fails."""
     try:
         proc = subprocess.run(
-            ["gh", *args], capture_output=True, text=True, timeout=30
+            ["gh", *args], capture_output=True, text=True, timeout=30, check=False
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -240,6 +240,7 @@ def github_repo_of_remote(git_remote: str = "origin") -> str:
             capture_output=True,
             text=True,
             timeout=10,
+            check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
         return ""

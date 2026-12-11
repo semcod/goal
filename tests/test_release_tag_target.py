@@ -85,7 +85,7 @@ def _repo_with_remote(tmp_path):
 
 
 def test_tag_on_wrong_remote_commit_fails_the_push(tmp_path, monkeypatch, capsys):
-    remote, work = _repo_with_remote(tmp_path)
+    _, work = _repo_with_remote(tmp_path)
     # What the old fallback caused: v0.1.2 on the remote at the pre-bump commit.
     _git("tag", "v0.1.2", cwd=work)
     _git("push", "origin", "v0.1.2", cwd=work)
@@ -102,7 +102,7 @@ def test_tag_on_wrong_remote_commit_fails_the_push(tmp_path, monkeypatch, capsys
 
 
 def test_correct_tag_push_succeeds_and_checks_for_a_draft(tmp_path, monkeypatch):
-    remote, work = _repo_with_remote(tmp_path)
+    _, work = _repo_with_remote(tmp_path)
     _git("tag", "-a", "v0.1.2", "-m", "Release 0.1.2", cwd=work)
     monkeypatch.chdir(work)
     with patch.object(github_fallback, "publish_draft_release") as publish_draft:
