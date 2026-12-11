@@ -113,8 +113,10 @@ class GoalConfig:
         if project_name:
             python_strategy = config.get("strategies", {}).get("python", {})
             if "publish" in python_strategy:
+                # Wheels (always) and current sdists name the file after the
+                # normalized distribution name: `fla-iot` builds `fla_iot-*`.
                 python_strategy["publish"] = python_strategy["publish"].replace(
-                    "{project_name}", project_name
+                    "{project_name}", re.sub(r"[-_.]+", "_", project_name)
                 )
 
         return config

@@ -351,9 +351,8 @@ class PythonDiagnostics(PythonDiagnosticsCore):
         if not publish_pattern:
             return
 
-        expected = (
-            f"twine upload --skip-existing dist/{project_name}-{{version}}*"
-        )
+        dist_name = re.sub(r"[-_.]+", "_", project_name)
+        expected = f"twine upload --skip-existing dist/{dist_name}-{{version}}*"
 
         if self._goal_publish_pattern_is_acceptable(
             project_name, publish_pattern, expected
@@ -422,15 +421,13 @@ class PythonDiagnostics(PythonDiagnosticsCore):
             return False
         if "twine" not in arguments or "upload" not in arguments:
             return False
-        normalized_names = {
-            project_name,
-            project_name.replace("-", "_"),
-            project_name.replace("_", "-"),
-        }
-        expected_patterns = {
-            f"dist/{name}-{{version}}*" for name in normalized_names
-        }
-        return any(argument in expected_patterns for argument in arguments)
+        # A wheel is always `<name with -/. as _>-<version>-...whl`, so a
+        # pattern spelled with `-` (dist/fla-iot-...) matches no wheel.
+        dist_name = re.sub(r"[-_.]+", "_", project_name).lower()
+        return any(
+            argument.lower() == f"dist/{dist_name}-{{version}}*"
+            for argument in arguments
+        )
 
     @staticmethod
     def _rewrite_goal_publish_pattern(goal_content: str, expected: str) -> str:
