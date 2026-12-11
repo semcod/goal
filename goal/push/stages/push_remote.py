@@ -45,14 +45,53 @@ def _print_push_header(branch: str, yes: bool, remote: str = "origin") -> None:
         echo_auto("Pushing to remote (--all mode)")
 
 
+def _remote_tag_commit(remote: str, tag_name: str) -> Optional[str]:
+    """Commit the tag names on *remote* (peeled), or None when absent/unknown."""
+    result = run_git(
+        "ls-remote", remote, f"refs/tags/{tag_name}", f"refs/tags/{tag_name}^{{}}"
+    )
+    if result.returncode != 0 or not isinstance(result.stdout, str):
+        return None
+    refs = dict(
+        reversed(line.split("\t", 1)) for line in result.stdout.splitlines() if "\t" in line
+    )
+    return refs.get(f"refs/tags/{tag_name}^{{}}") or refs.get(f"refs/tags/{tag_name}")
+
+
 def _push_tag_if_needed(
     tag_name: Optional[str], no_tag: bool, remote: str = "origin"
-) -> None:
-    if tag_name and not no_tag:
-        _echo_cmd(["git", "push", remote, tag_name])
-        result = run_git("push", remote, tag_name, capture=False)
-        if result.returncode != 0:
-            click.echo(click.style(f"⚠  Could not push tag {tag_name}.", fg="yellow"))
+) -> bool:
+    """Push the release tag; False when the remote tag names another commit."""
+    if not tag_name or no_tag:
+        return True
+    _echo_cmd(["git", "push", remote, tag_name])
+    result = run_git("push", remote, tag_name, capture=False)
+    if result.returncode != 0:
+        local = run_git("rev-parse", f"refs/tags/{tag_name}^{{commit}}")
+        local_sha = local.stdout.strip() if local.returncode == 0 else ""
+        remote_sha = _remote_tag_commit(remote, tag_name)
+        if local_sha and remote_sha and remote_sha != local_sha:
+            click.echo(
+                click.style(
+                    f"✗ Tag {tag_name} on {remote} points at {remote_sha[:12]}, "
+                    f"but the release commit is {local_sha[:12]}. "
+                    "Something created the remote tag before the release commit was "
+                    "pushed (for example a GitHub release). Check that nothing "
+                    "depends on the remote tag, then move it: "
+                    f"`git push {remote} :refs/tags/{tag_name} && git push {remote} {tag_name}`",
+                    fg="red",
+                )
+            )
+            return False
+        click.echo(click.style(f"⚠  Could not push tag {tag_name}.", fg="yellow"))
+        return True
+    try:
+        from goal.publish.github_fallback import publish_draft_release
+
+        publish_draft_release(tag_name, remote)
+    except Exception as exc:  # the tag is pushed; a draft can be published later
+        click.echo(click.style(f"⚠  Draft release check skipped: {exc}", fg="yellow"))
+    return True
 
 
 def _handle_push_failure(result, branch: str, yes: bool, remote: str) -> bool:
@@ -166,7 +205,14 @@ def push_to_remote(
         if result.returncode != 0:
             return _handle_push_failure(result, branch, yes, remote)
 
-        _push_tag_if_needed(tag_name, no_tag, remote)
+        if not _push_tag_if_needed(tag_name, no_tag, remote):
+            click.echo(
+                click.style(
+                    f"✗ Branch {branch} was pushed, but release tag {tag_name} is wrong on {remote}.",
+                    fg="red",
+                )
+            )
+            return False
         click.echo(
             click.style(f"\n✓ Successfully pushed to {branch}", fg="green", bold=True)
         )
