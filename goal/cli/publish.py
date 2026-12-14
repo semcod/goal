@@ -644,13 +644,14 @@ def _run_publish_command(
     return False
 
 
-def publish_project(
+def _run_publish_or_build(
     project_types: List[str],
     version: str,
-    yes: bool = False,
+    *,
     config: Any = None,
+    upload: bool = True,
 ) -> bool:
-    """Publish project to appropriate package registries."""
+    """Build project artifacts and optionally publish them to configured registries."""
     all_valid, errors = validate_project_toml_files()
     if not all_valid:
         for error in errors:
@@ -710,9 +711,16 @@ def publish_project(
             if not ok:
                 success = False
                 continue
+            if not upload:
+                continue
             publish_cmd = _replace_python_interpreter(publish_cmd, python_bin)
             publish_cmd = _prefix_project_command(publish_cmd, project_root)
             click.echo(click.style(f"  Command: {publish_cmd}", fg="cyan"))
+        elif not upload:
+            build_cmd = strategy.get("build", "")
+            if build_cmd and not _run_python_build(build_cmd, _get_python_bin()):
+                success = False
+            continue
 
         if ptype == "python":
             publish_cmd = _resolve_python_publish_cmd(publish_cmd, version)
@@ -727,7 +735,31 @@ def publish_project(
     return success
 
 
+def build_project(
+    project_types: List[str],
+    version: str,
+    config: Any = None,
+) -> bool:
+    """Build project distribution artifacts without uploading to registries."""
+    return _run_publish_or_build(
+        project_types, version, config=config, upload=False
+    )
+
+
+def publish_project(
+    project_types: List[str],
+    version: str,
+    yes: bool = False,
+    config: Any = None,
+) -> bool:
+    """Publish project to appropriate package registries."""
+    return _run_publish_or_build(
+        project_types, version, config=config, upload=True
+    )
+
+
 __all__ = [
+    "build_project",
     "makefile_has_target",
     "publish_project",
 ]
