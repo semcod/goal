@@ -1,3 +1,4 @@
+# Pinned GitHub Action versions are updated via dependency maintenance tickets.
 name: Publish goal to PyPI
 
 on:

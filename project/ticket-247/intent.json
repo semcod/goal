@@ -20,5 +20,52 @@
   "stacks": [],
   "dependsOn": [],
   "conflictsWith": [],
-  "integrationTicket": null
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "aece33f5e07ea9a0d77be3301d646b9d1d6b15b7",
+    "outcome": "Update GitHub Actions versions in publish-pypi.yml to their current major versions.",
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Changing publish behaviour or Python package versions."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "components": [
+        {
+          "name": "publish-workflow-actions",
+          "paths": [
+            ".github/workflows/publish-pypi.yml"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "decision": "Bump the pinned GitHub Action versions in publish-pypi.yml.",
+      "rollback": "Revert the workflow version bump.",
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      }
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "Governance check passes."
+      }
+    ]
+  }
 }
