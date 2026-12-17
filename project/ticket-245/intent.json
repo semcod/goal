@@ -1,0 +1,103 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-245",
+  "summary": "Release tag must point at the release commit when the PyPI fallback creates a GitHub release",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-245/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "goal/config/manager.py",
+    "goal/doctor/python_diag_extended.py",
+    "goal/publish/github_fallback.py",
+    "goal/push/stages/push_remote.py",
+    "tests/test_release_tag_target.py",
+    "tests/test_project_doctor.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "outcome": "A release whose PyPI upload is blocked (429) no longer leaves the remote vX tag on the commit before the version bump, a mismatched remote tag fails the push instead of warning, and new goal.yaml/PY013 publish globs use the normalized wheel name so hyphenated packages upload their files.",
+    "acceptedBaseSha": "5a62482ec8f3255fcc55bc59110a7a4297f62362",
+    "targetBranch": "main",
+    "complexity": "M",
+    "estimatedMinutes": 45,
+    "architecture": {
+      "status": "accepted",
+      "decision": "The GitHub fallback creates the release with --verify-tag when the tag already exists on GitHub and as a draft otherwise (drafts create no tag); the push stage publishes the draft after the tag push and compares the remote tag with the local release commit when the tag push is rejected. Publish globs use re.sub('[-_.]+', '_', name).",
+      "components": [
+        {
+          "name": "release-tag",
+          "paths": [
+            "goal/publish/github_fallback.py",
+            "goal/push/stages/push_remote.py",
+            "tests/test_release_tag_target.py"
+          ]
+        },
+        {
+          "name": "publish-glob",
+          "paths": [
+            "goal/config/manager.py",
+            "goal/doctor/python_diag_extended.py",
+            "tests/test_project_doctor.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "rollback": "Revert the PR; releases then return to the previous create-then-push order.",
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      }
+    },
+    "budgets": {
+      "maxAffectedComponents": 2,
+      "maxImplementationFiles": 6,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Do not change the release order in goal/push/core.py",
+      "Do not move or delete existing remote tags automatically",
+      "Do not modify foreign worktrees ticket-239/ticket-241 or their leases"
+    ],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_release_tag_target.py tests/test_github_fallback.py"
+        ],
+        "evidence": "Before the tag push the fallback creates a draft (no tag); after it, the release attaches with --verify-tag; a remote tag on another commit fails the push; a pushed tag publishes the draft."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_project_doctor.py tests/test_package_managers.py"
+        ],
+        "evidence": "PY013 expects and repairs dist/<normalized>-{version}* and rejects hyphenated globs that match no wheel."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "./project/governance-check.sh --base origin/main",
+          "python -m pytest -q tests/"
+        ],
+        "evidence": "Governance gate and the full suite pass."
+      }
+    ]
+  }
+}

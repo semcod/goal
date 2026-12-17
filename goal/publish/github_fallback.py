@@ -199,6 +199,88 @@ def _dist_assets(version: str, package_name: str, asset_glob: str) -> list[Path]
     return sorted(set(artifacts))
 
 
+def _gh_stdout(args: list[str]) -> str | None:
+    """Run gh and return its stdout, or None when it fails."""
+    try:
+        proc = subprocess.run(
+            ["gh", *args], capture_output=True, text=True, timeout=30, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0 or not isinstance(proc.stdout, str):
+        return None
+    return proc.stdout.strip()
+
+
+def _remote_tag_commit(remote: str, tag: str) -> str | None:
+    """Commit that *tag* names on GitHub ``owner/repo``, or None if absent/unknown."""
+    ref = _gh_stdout(
+        [
+            "api",
+            f"repos/{remote}/git/ref/tags/{tag}",
+            "--jq",
+            '.object.type + " " + .object.sha',
+        ]
+    )
+    if not ref:
+        return None
+    kind, _, sha = ref.partition(" ")
+    if kind == "tag":  # annotated tag: peel to the commit
+        sha = _gh_stdout(
+            ["api", f"repos/{remote}/git/tags/{sha}", "--jq", ".object.sha"]
+        ) or ""
+    return sha or None
+
+
+def github_repo_of_remote(git_remote: str = "origin") -> str:
+    """``owner/repo`` of a git remote hosted on GitHub, or an empty string."""
+    try:
+        proc = subprocess.run(
+            ["git", "remote", "get-url", git_remote],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    if proc.returncode != 0 or not isinstance(proc.stdout, str):
+        return ""
+    match = re.search(r"github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?$", proc.stdout.strip())
+    return f"{match.group(1)}/{match.group(2)}" if match else ""
+
+
+def publish_draft_release(tag: str, git_remote: str = "origin") -> bool:
+    """Publish a draft GitHub release for *tag* once the tag is on the remote.
+
+    Pairs with the draft that the PyPI fallback creates before the push.
+    Returns True when a draft was published.
+    """
+    if not _gh_available():
+        return False
+    remote = github_repo_of_remote(git_remote)
+    if not remote:
+        return False
+    if _gh_stdout(["release", "view", tag, "-R", remote, "--json", "isDraft", "--jq", ".isDraft"]) != "true":
+        return False
+    published = _gh_stdout(
+        ["release", "edit", tag, "-R", remote, "--draft=false", "--verify-tag"]
+    )
+    if published is None:
+        click.echo(
+            click.style(
+                f"  ⚠ GitHub release {tag} is still a draft: run "
+                f"`gh release edit {tag} -R {remote} --draft=false --verify-tag`",
+                fg="yellow",
+            )
+        )
+        return False
+    click.echo(
+        click.style(f"  ✓ Published draft GitHub release {tag} ({remote})", fg="green")
+    )
+    return True
+
+
 def publish_github_release(
     version: str,
     *,
@@ -272,8 +354,27 @@ def publish_github_release(
         text=True,
     )
     if view.returncode != 0:
+        # `gh release create` without an existing remote tag makes GitHub tag
+        # the remote default branch. The PyPI fallback runs before goal pushes
+        # the release commit, so that tag would name the commit before the
+        # version bump and the later `git push <tag>` would be rejected.
+        # Attach to an existing tag only; otherwise keep the release a draft
+        # (drafts create no tag) until goal pushes the tag and publishes it.
+        if _remote_tag_commit(remote, tag):
+            tag_mode = "--verify-tag"
+        else:
+            tag_mode = "--draft"
+            click.echo(
+                click.style(
+                    f"  ℹ Tag {tag} is not on GitHub yet: the release stays a draft "
+                    "until goal pushes the tag (GitHub would otherwise tag the old "
+                    "default-branch commit)",
+                    fg="cyan",
+                )
+            )
         create_cmd = (
             f"gh release create {shlex.quote(tag)} -R {shlex.quote(remote)} "
+            f"{tag_mode} "
             f"--title {shlex.quote(release_title)} "
             f"--notes {shlex.quote(release_notes)}"
         )

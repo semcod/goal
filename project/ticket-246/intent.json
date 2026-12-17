@@ -1,0 +1,81 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-246",
+  "summary": "Build dist artifacts also when --no-publish skips registry upload",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-246/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "goal/cli/publish.py",
+    "goal/push/stages/publish.py",
+    "tests/test_publish_stage.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "6f0a66f2e231e1ebabe58df3991ba6c590160198",
+    "outcome": "Build distribution artifacts locally via build_project when handle_publish runs with --no-publish on publishable or forced releases while skipping registry uploads.",
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Changing git commit/tag order or uploading artifacts when --no-publish is passed.",
+      "Building artifacts when publishing.enabled is false or only non-publishable files changed."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "components": [
+        {
+          "name": "publish-artifact-build-on-no-publish",
+          "paths": [
+            "goal/cli/publish.py",
+            "goal/push/stages/publish.py",
+            "tests/test_publish_stage.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Export build_project in goal.cli.publish sharing _run_publish_or_build with publish_project."
+      ],
+      "dataChanges": [],
+      "decision": "Extract _run_publish_or_build(..., upload=bool) and build_project in goal/cli/publish.py, and invoke build_project inside handle_publish when --no-publish is enabled with releasable changes.",
+      "rollback": "Revert the commit to skip build_project under --no-publish.",
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      }
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "PYTHONPATH=. ./.venv/bin/python -m pytest -o addopts=\"\" -q tests/test_publish_stage.py tests/test_push_e2e.py tests/test_push_workflow_completion.py",
+          "./project/governance-check.sh --base origin/main",
+          "./project/governance-check.sh --actor agent --base origin/main",
+          "wellman check --standard wellmanifest/new-project"
+        ],
+        "evidence": "Publish stage, workflow completion, e2e tests, GOV-PASS, and wellman check pass."
+      }
+    ]
+  }
+}

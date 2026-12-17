@@ -367,7 +367,7 @@ class TestDiagnosePython:
         assert len(py013) == 1
         assert py013[0].fixed is True
         assert (
-            "publish: twine upload --skip-existing dist/demo-pkg-{version}*"
+            "publish: twine upload --skip-existing dist/demo_pkg-{version}*"
             in (tmp_path / "goal.yaml").read_text()
         )
 
@@ -380,7 +380,7 @@ class TestDiagnosePython:
         assert len(py013) == 1
         assert py013[0].fixed is True
         assert (
-            "publish: twine upload --skip-existing dist/demo-pkg-{version}*"
+            "publish: twine upload --skip-existing dist/demo_pkg-{version}*"
             in (tmp_path / "goal.yaml").read_text()
         )
 
@@ -394,6 +394,21 @@ class TestDiagnosePython:
         issues = _diagnose_python(tmp_path, auto_fix=False)
 
         assert not any(issue.code == "PY013" for issue in issues)
+
+    def test_py013_rejects_hyphenated_glob_that_matches_no_wheel(self, tmp_path):
+        # demo-pkg builds demo_pkg-1.2.3-py3-none-any.whl: a `demo-pkg-` glob
+        # uploads nothing (or only an old-style sdist).
+        self._py013_project(
+            tmp_path, "twine upload --skip-existing dist/demo-pkg-{version}*"
+        )
+
+        issues = _diagnose_python(tmp_path, auto_fix=True)
+
+        assert any(issue.code == "PY013" and issue.fixed for issue in issues)
+        assert (
+            "publish: twine upload --skip-existing dist/demo_pkg-{version}*"
+            in (tmp_path / "goal.yaml").read_text()
+        )
 
     def test_py013_auto_fix_preserves_non_python_publishers(self, tmp_path):
         self._py013_project(
@@ -410,7 +425,7 @@ class TestDiagnosePython:
 
         assert any(issue.code == "PY013" and issue.fixed for issue in issues)
         content = goal_yaml.read_text()
-        assert "twine upload --skip-existing dist/demo-pkg-{version}*" in content
+        assert "twine upload --skip-existing dist/demo_pkg-{version}*" in content
         assert "publish: npm publish" in content
         assert "publish: cargo publish" in content
 

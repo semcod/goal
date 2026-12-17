@@ -2,7 +2,7 @@
 
 import click
 
-from goal.cli.publish import publish_project
+from goal.cli.publish import build_project, publish_project
 from goal.cli import confirm
 from goal.publish.changes import PublishChangeReport, analyze_publishable_changes
 from goal.publish.github_fallback import _publishing_section
@@ -59,6 +59,41 @@ def _format_skip_message(report: PublishChangeReport) -> str:
     return "\n".join(lines)
 
 
+def _resolve_publish_change_report(
+    project_types: list,
+    staged_files: list[str] | None,
+    force_publish: bool,
+) -> tuple[PublishChangeReport | None, bool]:
+    """Return (change_report, should_continue_publish) for staged/committed files."""
+    if staged_files is None or force_publish:
+        return None, True
+    change_report = analyze_publishable_changes(staged_files, project_types)
+    if change_report.has_changes:
+        return change_report, True
+    # Staged files miss already-committed source (agent commits, then
+    # goal -a runs on a clean tree) — same check as push/core.
+    from goal.publish.changes import committed_unreleased_source_files
+
+    pending = committed_unreleased_source_files(project_types)
+    if not pending:
+        echo_heading("Skipping publish — no package source changes", level=2)
+        echo_info(_format_skip_message(change_report))
+        return change_report, False
+    echo_info(
+        f"Publishing committed-but-unreleased source ({len(pending)} file(s) "
+        f"since the last release tag)"
+    )
+    # Rebuild the report as a real release: downstream stages key off
+    # skip_reason (the tag stage skipped v0.1.39/v0.1.106/... while the
+    # registry got published, leaving release tags behind HEAD).
+    return PublishChangeReport(
+        has_changes=True,
+        project_types=change_report.project_types,
+        publishable_files=list(pending),
+        non_publishable_files=list(change_report.non_publishable_files),
+    ), True
+
+
 def handle_publish(
     project_types: list,
     new_version: str,
@@ -74,12 +109,15 @@ def handle_publish(
     are no package source changes, publish_success is False and the report explains why.
     Explicit registry disabling completes this stage without a registry effect;
     the enclosing workflow still validates its configured Git/GitHub delivery.
+    When ``no_publish`` is set (and registry publishing is not disabled), build
+    artifacts are still produced locally so manual upload can follow later.
     """
-    if no_publish:
+    publishing_disabled = _publishing_section(config).get("enabled") is False
+    if no_publish and publishing_disabled:
         echo_status_warn("Skipping publish (--no-publish)")
         return False, None
 
-    if _publishing_section(config).get("enabled") is False:
+    if publishing_disabled:
         echo_info(
             "Registry publishing disabled in configuration; "
             "configured Git/tag and GitHub Release delivery remains active."
@@ -89,32 +127,23 @@ def handle_publish(
         # independently by the enclosing managed workflow.
         return True, None
 
-    change_report: PublishChangeReport | None = None
-    if staged_files is not None and not force_publish:
-        change_report = analyze_publishable_changes(staged_files, project_types)
-        if not change_report.has_changes:
-            # Staged files miss already-committed source (agent commits, then
-            # goal -a runs on a clean tree) — same check as push/core.
-            from goal.publish.changes import committed_unreleased_source_files
+    change_report, should_continue = _resolve_publish_change_report(
+        project_types, staged_files, force_publish,
+    )
+    if not should_continue:
+        return False, change_report
 
-            pending = committed_unreleased_source_files(project_types)
-            if not pending:
-                echo_heading("Skipping publish — no package source changes", level=2)
-                echo_info(_format_skip_message(change_report))
-                return False, change_report
-            echo_info(
-                f"Publishing committed-but-unreleased source ({len(pending)} file(s) "
-                f"since the last release tag)"
-            )
-            # Rebuild the report as a real release: downstream stages key off
-            # skip_reason (the tag stage skipped v0.1.39/v0.1.106/... while the
-            # registry got published, leaving release tags behind HEAD).
-            change_report = PublishChangeReport(
-                has_changes=True,
-                project_types=change_report.project_types,
-                publishable_files=list(pending),
-                non_publishable_files=list(change_report.non_publishable_files),
-            )
+    if no_publish:
+        echo_status_warn("Skipping publish (--no-publish); building distribution artifacts only")
+        try:
+            built = build_project(project_types, new_version, config=config)
+            if built:
+                echo_status_ok(f"Built distribution artifacts for version {new_version}")
+            else:
+                echo_status_warn("Artifact build failed (--no-publish)")
+        except Exception as e:
+            echo_status_warn(f"Artifact build error (--no-publish): {str(e)}. Continuing...")
+        return False, change_report
 
     if not yes:
         if not confirm(f"Publish version {new_version}?"):
