@@ -204,13 +204,18 @@ def _pytest_addopts_satisfied(project_dir: Path, python_bin: str) -> bool:
     as a false "test dependency ready" (2026-07-06: code2llm's `-n auto`
     addopts silently broke `goal -a -y` this way after a plain `uv sync`).
     """
-    probe = subprocess.run(
-        [python_bin, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"],
-        capture_output=True,
-        text=True,
-        cwd=str(project_dir),
-        timeout=60,
-    )
+    try:
+        probe = subprocess.run(
+            [python_bin, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"],
+            capture_output=True,
+            text=True,
+            cwd=str(project_dir),
+            timeout=60,
+        )
+    except subprocess.TimeoutExpired:
+        # pytest rejects unknown options before it collects, so a slow
+        # collection (large suite, busy host) has already accepted addopts.
+        return True
     return "unrecognized arguments" not in probe.stderr
 
 

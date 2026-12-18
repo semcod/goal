@@ -1,0 +1,76 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-250",
+  "summary": "Tolerate a slow pytest collection probe",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-250/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "goal/bootstrap/installer.py",
+    "goal/project_bootstrap.py",
+    "tests/test_installer_env.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "4a03cb828561603687f72dad5aeac425f2d29124",
+    "outcome": "A pytest collection probe that takes longer than its time limit no longer aborts goal -a with a raw TimeoutExpired.",
+    "nonGoals": [
+      "No change to the time limit or to the detection of rejected addopts.",
+      "No version bump; a separate integration ticket releases the fix."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "architecture": {
+      "status": "accepted",
+      "decision": "pytest rejects unknown options before it collects, so a probe that runs out of time has accepted them. Both bootstrap implementations treat the timeout as satisfied.",
+      "components": [
+        {
+          "name": "environment-bootstrap",
+          "paths": [
+            "goal/bootstrap/installer.py",
+            "goal/project_bootstrap.py",
+            "tests/test_installer_env.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "rollback": "Revert this ticket.",
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      }
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_installer_env.py"
+        ],
+        "evidence": "The timeout returns a satisfied probe and rejected addopts are still reported."
+      }
+    ]
+  }
+}

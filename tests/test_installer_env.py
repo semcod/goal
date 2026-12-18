@@ -123,3 +123,19 @@ def test_bootstrap_leaves_the_working_tree_clean(tmp_path, monkeypatch, module):
 
     assert (tmp_path / ".venv" / "pyvenv.cfg").is_file()
     assert _git_status(tmp_path) == ""
+
+
+@pytest.mark.parametrize("module", [project_bootstrap, installer])
+def test_slow_pytest_collection_is_not_a_missing_plugin(module, tmp_path):
+    """A busy host must not abort the bootstrap with a raw TimeoutExpired."""
+    timeout = subprocess.TimeoutExpired(cmd="pytest", timeout=60)
+    with mock.patch.object(module.subprocess, "run", side_effect=timeout):
+        assert module._pytest_addopts_satisfied(tmp_path, sys.executable) is True
+
+
+@pytest.mark.parametrize("module", [project_bootstrap, installer])
+def test_unknown_addopts_still_report_a_missing_plugin(module, tmp_path):
+    """The probe keeps its purpose: addopts that pytest rejects are reported."""
+    (tmp_path / "pytest.ini").write_text("[pytest]\naddopts = --no-such-option\n")
+
+    assert module._pytest_addopts_satisfied(tmp_path, sys.executable) is False
