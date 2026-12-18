@@ -1,0 +1,88 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-249",
+  "summary": "Release Goal 2.2.12",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-249/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "CHANGELOG.md",
+    "VERSION",
+    "goal/__init__.py",
+    "pyproject.toml",
+    "uv.lock"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "25c1fc1cabf41d1428402084352e50b2889bff84",
+    "outcome": "The release metadata names Goal 2.2.12, so goal -a on merged main publishes the accepted fixes since 2.2.11.",
+    "nonGoals": [
+      "No application behavior or dependency change.",
+      "No registry upload before the protected merge."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "budgets": {
+      "maxImplementationFiles": 5,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Update only the root version in the four release projections and describe the release in the changelog. The protected verifier pins for pyproject.toml and uv.lock change through onedev-agent.",
+      "components": [
+        {
+          "name": "release-projections",
+          "paths": [
+            "VERSION",
+            "pyproject.toml",
+            "goal/__init__.py",
+            "uv.lock",
+            "CHANGELOG.md"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "rollback": "Publish a later patch release; published files are never overwritten.",
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      }
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "uv lock --check --offline",
+          "python -m pytest -q tests/"
+        ],
+        "evidence": "The lock matches the metadata and the suite passes."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python integration/test_publication_entrypoint.py -v"
+        ],
+        "evidence": "The installed wheel exposes the publication entry point."
+      }
+    ]
+  }
+}

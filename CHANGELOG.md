@@ -1,3 +1,21 @@
+## [2.2.12] - 2026-12-18
+
+### Added
+- `goal -a` can prepare a frozen source pull request for protected CI
+  (`--source-hub-verification protected-ci`).
+
+### Fixed
+- The `.venv` that `goal -a` creates ignores itself, so it is no longer staged
+  and its files are no longer written to the project's `.gitignore`.
+- A dot folder that must be ignored becomes one `.gitignore` pattern. Files that
+  are versioned or whitelisted in such a folder stay visible.
+- A release whose PyPI upload is rate limited no longer leaves the remote tag on
+  the commit before the version bump.
+- `--no-publish` also builds the distributions in `dist/`.
+- Publication status resolves the version file of setuptools dynamic metadata.
+- Governed delivery keeps frozen pull request heads and resumes bound
+  synchronization merges.
+
 ## [2.2.3] - 2026-10-25
 
 ### Added
