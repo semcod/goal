@@ -103,10 +103,11 @@ jobs:
         id: pypi
         shell: bash
         run: |
+          set -euo pipefail
           wheel=$(basename dist/goal-*.whl)
           version=${wheel#goal-}
           version=${version%%-*}
-          if curl -fsSL "https://pypi.org/pypi/goal/${version}/json" >/dev/null; then
+          if curl -fsSL --retry 2 --retry-delay 1 "https://pypi.org/pypi/goal/${version}/json" >/dev/null; then
             echo "published=true" >> "$GITHUB_OUTPUT"
             echo "Goal ${version} is already published on PyPI; skipping upload."
           else

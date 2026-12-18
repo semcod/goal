@@ -20,5 +20,54 @@
   "stacks": [],
   "dependsOn": [],
   "conflictsWith": [],
-  "integrationTicket": null
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "78eda2eabcad7a88f4357d3e9ad273accd55150a",
+    "outcome": "The publish workflow skips PyPI upload when the release version is already published, so the GitHub Release job still runs after goal -a uploads the package.",
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Changing PyPI trusted publisher configuration or package contents.",
+      "Changing release version or publication entry points."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add an idempotent PyPI version check before the trusted-publishing upload step in publish-pypi.yml.",
+      "components": [
+        {
+          "name": "publish-workflow",
+          "paths": [
+            ".github/workflows/publish-pypi.yml"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "rollback": "Revert the workflow check; existing releases remain untouched.",
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      }
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/",
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "The workflow YAML parses and the repository suite and governance gate pass."
+      }
+    ]
+  }
 }
