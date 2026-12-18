@@ -71,6 +71,23 @@ def _matches_problematic(path: Path, problematic_folders: set) -> bool:
     )
 
 
+def _is_unversioned_folder(folder: str, files: List[str], whitelist: set) -> bool:
+    """True if one pattern can ignore *folder* without hiding a versioned file."""
+    from goal.git_ops import run_git
+
+    prefix = f"{folder}/"
+    # Git cannot re-include a file whose parent directory is ignored.
+    if any(pattern.lstrip("/").startswith(prefix) for pattern in whitelist):
+        return False
+    if any(
+        _is_whitelisted_path(Path(item), whitelist)
+        for item in files
+        if item.startswith(prefix)
+    ):
+        return False
+    return not run_git("ls-tree", "-r", "--name-only", "HEAD", "--", prefix).stdout
+
+
 def check_dot_folders(files: List[str], config) -> List[str]:
     """Check for dot folders/files that should be in .gitignore.
 
@@ -85,6 +102,7 @@ def check_dot_folders(files: List[str], config) -> List[str]:
     problematic_folders = _DEFAULT_PROBLEMATIC | set(known_dot_folders)
 
     problematic_found = []
+    whole_folders = {}
     for file_path in files:
         path = Path(file_path)
         if not _is_dot_path(path):
@@ -96,7 +114,16 @@ def check_dot_folders(files: List[str], config) -> List[str]:
         if any(path.match(pattern) for pattern in ignored):
             continue
         if _matches_problematic(path, problematic_folders):
-            problematic_found.append(str(path))
+            entry, folder = str(path), path.parts[0]
+            if len(path.parts) > 1 and folder in problematic_folders:
+                if folder not in whole_folders:
+                    whole_folders[folder] = _is_unversioned_folder(
+                        folder, files, whitelisted
+                    )
+                if whole_folders[folder]:
+                    entry = folder
+            if entry not in problematic_found:
+                problematic_found.append(entry)
 
     return problematic_found
 
@@ -133,8 +160,8 @@ def manage_dot_folders(files: List[str], config, dry_run: bool = False) -> None:
 
         # Add problematic patterns
         for item in problematic:
-            # Add directory pattern if it's a directory
-            if os.path.isdir(item):
+            # A pattern with a trailing slash does not match a symlink to a directory
+            if os.path.isdir(item) and not os.path.islink(item):
                 ignored.add(f"{item}/")
             else:
                 ignored.add(item)

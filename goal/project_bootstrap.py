@@ -15,7 +15,7 @@ import click
 
 from goal.project_doctor import diagnose_and_report
 from goal.installers import PackageManagerBroker
-from goal.installers.env import isolated_env
+from goal.installers.env import isolated_env, keep_venv_out_of_git
 from goal.package_managers import get_uv_sync_command
 from goal.toml_validation import get_tomllib
 
@@ -547,6 +547,7 @@ def _ensure_python_env(project_dir: Path, cfg: dict, yes: bool) -> bool:
             )
             return False
         click.echo(click.style("  ✓ Created .venv", fg="green"))
+    keep_venv_out_of_git(venv_path)
 
     python_bin = _find_python_bin(project_dir)
 
