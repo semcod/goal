@@ -17,6 +17,7 @@ right place regardless of what venv the user happened to have active.
 """
 
 import os
+from pathlib import Path
 from typing import Optional
 
 
@@ -46,3 +47,18 @@ def isolated_env(project_dir: Optional[str] = None) -> dict:
         env.pop("VIRTUAL_ENV", None)
 
     return env
+
+
+def keep_venv_out_of_git(venv_path: Path) -> None:
+    """Make a virtual environment ignore itself, as uv and Python 3.13 do.
+
+    Without the marker, staging the project also stages the environment, and
+    the dot-folder validator then rewrites the project's ``.gitignore``.
+    """
+    marker = venv_path / ".gitignore"
+    if not (venv_path / "pyvenv.cfg").is_file() or marker.exists():
+        return
+    try:
+        marker.write_text("# Created by goal\n*\n", encoding="utf-8")
+    except OSError:
+        return  # a read-only environment still works; only the marker is missing
