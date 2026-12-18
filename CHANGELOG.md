@@ -1,3 +1,9 @@
+## [2.2.13] - 2026-12-18
+
+### Fixed
+- `goal -a` no longer stops with a raw `TimeoutExpired` when pytest needs more
+  than 60 seconds to collect the tests of a large suite or on a busy host.
+
 ## [2.2.12] - 2026-12-18
 
 ### Added
