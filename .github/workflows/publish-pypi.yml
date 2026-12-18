@@ -99,7 +99,23 @@ jobs:
           name: goal-dist
           path: dist/
 
+      - name: Check whether the release version is already on PyPI
+        id: pypi
+        shell: bash
+        run: |
+          set -euo pipefail
+          wheel=$(basename dist/goal-*.whl)
+          version=${wheel#goal-}
+          version=${version%%-*}
+          if curl -fsSL --retry 2 --retry-delay 1 "https://pypi.org/pypi/goal/${version}/json" >/dev/null; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "Goal ${version} is already published on PyPI; skipping upload."
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Publish to PyPI via Trusted Publishing
+        if: steps.pypi.outputs.published != 'true'
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           skip-existing: true

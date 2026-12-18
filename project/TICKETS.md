@@ -185,5 +185,10 @@ This file indexes governance tickets without taking ownership of
 | **ticket-244** | [`README.md`](./ticket-244/README.md) | - | - | - | - | - |
 | **ticket-245** | [`README.md`](./ticket-245/README.md) | - | - | - | - | - |
 | **ticket-246** | [`README.md`](./ticket-246/README.md) | - | - | - | - | - |
+| **ticket-247** | [`README.md`](./ticket-247/README.md) | - | - | - | - | - |
+| **ticket-248** | [`README.md`](./ticket-248/README.md) | - | - | - | - | - |
+| **ticket-249** | [`README.md`](./ticket-249/README.md) | - | - | - | - | - |
+| **ticket-250** | [`README.md`](./ticket-250/README.md) | - | - | - | - | - |
+| **ticket-251** | [`README.md`](./ticket-251/README.md) | - | - | - | - | - |
 <!-- AUTO:TICKET_INDEX:END -->
 | ticket-214 | Release 2.2.5 integration version files | IN_PROGRESS | EDIT | integration | ai-claude |
