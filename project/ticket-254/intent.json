@@ -1,0 +1,88 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-254",
+  "summary": "Read the registry before and after publishing",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-254/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "goal/cli/version_state.py",
+    "goal/formatter.py",
+    "goal/publish/visibility.py",
+    "goal/push/core.py",
+    "tests/test_registry_report.py",
+    "tests/conftest.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "c0160127316620e33f7937e32cc2c889476bc0b0",
+    "outcome": "Release output says whether the registry has the package before and after an upload.",
+    "complexity": "M",
+    "estimatedMinutes": 45,
+    "budgets": {
+      "maxImplementationFiles": 6,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Failing a release because the registry is slow to show it.",
+      "Reading back registries other than PyPI."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Reuse goal.publish.state to observe the package before planning and the exact version after the upload.",
+      "components": [
+        {
+          "name": "release-reporting",
+          "paths": [
+            "goal/cli/version_state.py",
+            "goal/formatter.py",
+            "goal/push/core.py",
+            "tests/test_registry_report.py",
+            "tests/conftest.py"
+          ]
+        },
+        {
+          "name": "registry-observation",
+          "paths": [
+            "goal/publish/**"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "rollback": "Revert the commit; no stored state changes.",
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      }
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/",
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "Regression tests cover both reports and the full suite and gate pass."
+      }
+    ]
+  }
+}

@@ -271,6 +271,7 @@ def format_goal_all_summary(
     publish_skip_reason: Optional[str],
     workflow_success: bool,
     added_tickets: List[str],
+    publish_visibility: Any = None,
 ) -> str:
     """Format the full --all workflow result as colored markdown."""
     formatter = MarkdownFormatter()
@@ -327,6 +328,10 @@ def format_goal_all_summary(
 
     if publish_success:
         publish_text = f"**Status:** passed\n\nPublished `{new_version}`"
+        if publish_visibility is not None:
+            publish_text += (
+                f"\n\n**Registry:** {publish_visibility.state} - {publish_visibility.message}"
+            )
     elif publish_skip_reason:
         publish_text = (
             f"**Status:** skipped\n\n**Reason:** `{publish_skip_reason}`"

@@ -252,6 +252,7 @@ def output_final_summary(
             publish_skip_reason=publish_skip_reason,
             workflow_success=workflow_success,
             added_tickets=added_tickets,
+            publish_visibility=ctx_obj.get("publish_visibility"),
         )
         echo_via_markdown("\n" + md_output)
         if not use_markdown_stdio():
@@ -295,7 +296,10 @@ def output_final_summary(
                 },
                 "planfile_updates": {"tickets_added": added_tickets},
                 "publish": _build_publish_summary(
-                    publish_success, publish_required, publish_skip_reason
+                    publish_success,
+                    publish_required,
+                    publish_skip_reason,
+                    ctx_obj.get("publish_visibility"),
                 ),
             }
         }
@@ -1357,6 +1361,17 @@ def execute_push_workflow(
         publish_change_report.skip_reason if publish_change_report else None
     )
     publish_required = ctx_obj["yes"] and not no_publish and not publish_skip_reason
+    if publish_success and _release_requires_package_assets(project_types, publish_config):
+        from goal.publish.visibility import confirm_publication
+
+        visibility = confirm_publication(project_types, new_version, publish_config)
+        ctx_obj["publish_visibility"] = visibility
+        click.echo(
+            click.style(
+                f"Registry check: {visibility.message}",
+                fg="green" if visibility.state == "confirmed" else "yellow",
+            )
+        )
     if publish_required and not publish_success:
         elapsed = time.time() - start_time
         ctx_obj["_elapsed_time"] = elapsed
@@ -1565,10 +1580,17 @@ def _build_publish_summary(
     publish_success: bool,
     publish_required: bool,
     publish_skip_reason: Optional[str],
+    visibility: Any = None,
 ) -> Dict[str, Any]:
     """Build the publish section for the YAML goal summary."""
     if publish_success:
-        return {"status": "passed"}
+        if visibility is None:
+            return {"status": "passed"}
+        return {
+            "status": "passed",
+            "registry": visibility.state,
+            "detail": visibility.message,
+        }
     if publish_skip_reason:
         return {
             "status": "skipped",
