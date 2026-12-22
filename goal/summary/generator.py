@@ -1,13 +1,111 @@
 """Enhanced summary generator - extracted from enhanced_summary.py."""
 
 import re
-from typing import Dict, List, Any
+from typing import Dict, List, Any, Optional
 from collections import defaultdict
 from pathlib import Path
 
 from goal.deep_analyzer import CodeChangeAnalyzer
 from goal.summary.quality_filter import SummaryQualityFilter
 from goal.summary.body_formatter import CommitBodyFormatter
+
+_SEMVER_RE = re.compile(r"^v?(\d+\.\d+\.\d+(?:[-+.][A-Za-z0-9.-]+)?)$")
+_VERSION_LINE_RE = re.compile(
+    r"""^(?:(?:__version__|version)\s*[:=]\s*|["']version["']\s*:\s*)["']v?(\d+\.\d+\.\d+(?:[-+.][A-Za-z0-9.-]+)?)["']\s*,?$""",
+    re.IGNORECASE,
+)
+_COMPANION_RELEASE_FILES = {
+    "changelog.md",
+    "uv.lock",
+    "poetry.lock",
+    "cargo.lock",
+    "package-lock.json",
+}
+_VERSION_DECL_FILES = {
+    "version",
+    "pyproject.toml",
+    "cargo.toml",
+    "package.json",
+    "setup.py",
+    "setup.cfg",
+}
+
+
+def _split_diff_by_file(diff_content: str) -> Dict[str, List[str]]:
+    """Return mapping of normalized file path -> changed lines (+/- without headers)."""
+    changed: Dict[str, List[str]] = {}
+    current_file: Optional[str] = None
+    for line in (diff_content or "").splitlines():
+        if line.startswith("diff --git "):
+            parts = line.split()
+            if len(parts) >= 4 and parts[3].startswith("b/"):
+                current_file = parts[3][2:]
+                changed.setdefault(current_file, [])
+            else:
+                current_file = None
+            continue
+        if line.startswith("+++ "):
+            target = line[4:].strip()
+            if target.startswith("b/"):
+                current_file = target[2:]
+                changed.setdefault(current_file, [])
+            continue
+        if line.startswith("--- ") or line.startswith("@@"):
+            continue
+        if current_file is not None and line.startswith(("+", "-")):
+            changed[current_file].append(line)
+    return changed
+
+
+def detect_version_only_release(
+    files: List[str], diff_content: str
+) -> Optional[str]:
+    """Return target version (or ``""``) if changes are strictly a version bump.
+
+    Returns ``None`` when any changed file or changed hunk line is not a
+    version declaration (or companion release metadata like ``CHANGELOG.md`` /
+    lockfiles paired with at least one real version file change).
+    """
+    clean_files = [f.strip().lstrip("./") for f in (files or []) if f and f.strip()]
+    if not clean_files:
+        return None
+    diff_map = _split_diff_by_file(diff_content)
+    version_files_seen = 0
+    added_versions: set[str] = set()
+
+    for relpath in clean_files:
+        name = Path(relpath).name.lower()
+        if name in _COMPANION_RELEASE_FILES:
+            continue
+        is_decl = name in _VERSION_DECL_FILES or name in {"__init__.py", "_version.py", "version.py"}
+        if not is_decl:
+            return None
+        file_changes = diff_map.get(relpath)
+        if file_changes is None:
+            # Fall back to matching by basename only if unique in diff_map
+            matches = [v for k, v in diff_map.items() if Path(k).name == Path(relpath).name]
+            file_changes = matches[0] if len(matches) == 1 else []
+        if not file_changes:
+            return None
+        for line in file_changes:
+            sign, body = line[0], line[1:].strip()
+            if not body:
+                continue
+            if name == "version":
+                m = _SEMVER_RE.match(body)
+            else:
+                m = _VERSION_LINE_RE.match(body)
+            if not m:
+                return None
+            if sign == "+":
+                added_versions.add(m.group(1))
+        version_files_seen += 1
+
+    if version_files_seen == 0:
+        return None
+    if len(added_versions) == 1:
+        return next(iter(added_versions))
+    return ""
 
 
 class EnhancedSummaryGenerator:
@@ -475,6 +573,37 @@ class EnhancedSummaryGenerator:
         # Dedupe files first
         files = self.quality_filter.dedupe_files(files)
 
+        # Short-circuit strictly version-only releases so context words like
+        # "dependencies" in pyproject.toml never trigger bogus refactor titles.
+        version_target = detect_version_only_release(files, diff_content)
+        if version_target is not None:
+            title = (
+                f"bump version to {version_target}" if version_target else "bump version"
+            )
+            detail = f"Version: {version_target}" if version_target else "Version bump"
+            return {
+                "title": title,
+                "body": f"Release metadata\n\n{detail}\n\nfiles: {len(files)}",
+                "intent": "chore",
+                "is_release_bump": True,
+                "capabilities": [
+                    {
+                        "id": "changelog",
+                        "capability": "release version bump",
+                        "impact": "release documentation",
+                    }
+                ],
+                "roles": [],
+                "relations": {"relations": [], "chain": "", "domains": {}, "ascii": ""},
+                "metrics": {
+                    "lines_added": lines_added,
+                    "lines_deleted": lines_deleted,
+                    "value_score": 100,
+                },
+                "analysis": {"aggregated": {}, "file_analyses": []},
+                "files": files,
+            }
+
         # Extract line stats from diff if not provided
         if not lines_added and not lines_deleted and diff_content:
             lines_added = diff_content.count("\n+") - diff_content.count("\n+++")
@@ -609,4 +738,4 @@ class EnhancedSummaryGenerator:
         }
 
 
-__all__ = ["EnhancedSummaryGenerator"]
+__all__ = ["EnhancedSummaryGenerator", "detect_version_only_release"]

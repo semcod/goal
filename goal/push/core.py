@@ -442,6 +442,30 @@ def _has_committed_unreleased_sources() -> bool:
     return _registry_publication_pending(project_types)
 
 
+def _can_bump_clean_unreleased_source(
+    *,
+    delivery: Any,
+    canonical_release: Any,
+    explicit_force_publish: bool,
+    all_flags: bool,
+    skip_release: bool,
+    current_version: str,
+    new_version: str,
+    version_decision: Any,
+) -> bool:
+    """Allow legacy ``goal -a`` on a clean tree to bump and release merged source."""
+    return bool(
+        delivery is None
+        and canonical_release is None
+        and not explicit_force_publish
+        and all_flags
+        and not skip_release
+        and version_decision is not None
+        and version_decision.reason in {"normal-bump", "normal-bump-with-repair"}
+        and new_version != current_version
+    )
+
+
 def _managed_version_values() -> List[str]:
     """Return the distinct managed version declarations in the tree."""
     try:
@@ -1176,14 +1200,44 @@ def execute_push_workflow(
             "explicit-target",
             "existing-tag-release-repair",
         }:
-            reason = getattr(version_decision, "reason", "unresolved")
-            raise click.ClickException(
-                "clean --force-publish requires an already synchronized, "
-                f"pre-bumped release version (decision: {reason})"
-            )
-        from goal.cli.version_state import validate_version_sources
+            if _can_bump_clean_unreleased_source(
+                delivery=delivery,
+                canonical_release=canonical_release,
+                explicit_force_publish=explicit_force_publish,
+                all_flags=all_flags,
+                skip_release=skip_release,
+                current_version=current_version,
+                new_version=new_version,
+                version_decision=version_decision,
+            ):
+                clean_force_publish = False
+                if not files:
+                    from goal.publish.changes import committed_unreleased_source_files
 
-        validate_version_sources(version_decision.managed_specs, new_version)
+                    files = list(committed_unreleased_source_files(project_types))
+                commit_title = message or f"chore(release): bump version to {new_version}"
+                commit_body = (
+                    f"Release metadata\n\nVersion: {current_version} -> {new_version}"
+                )
+                commit_msg = commit_title
+                detailed_result = {}
+                click.echo(
+                    click.style(
+                        f"📦 Bumping and releasing committed unreleased source: "
+                        f"{current_version} -> {new_version}.",
+                        fg="yellow",
+                    )
+                )
+            else:
+                reason = getattr(version_decision, "reason", "unresolved")
+                raise click.ClickException(
+                    "clean --force-publish requires an already synchronized, "
+                    f"pre-bumped release version (decision: {reason})"
+                )
+        if clean_force_publish:
+            from goal.cli.version_state import validate_version_sources
+
+            validate_version_sources(version_decision.managed_specs, new_version)
 
     commit_msg = _apply_enhanced_quality_gates(
         ctx_obj, commit_msg, detailed_result, files, stats, message, markdown

@@ -23,6 +23,22 @@ def get_commit_message(
     if message:
         return apply_ticket_prefix(message, ticket), None, None
 
+    # Name strictly version-only commits as releases before heuristic analyzers run.
+    from goal.summary.generator import detect_version_only_release
+
+    version_target = detect_version_only_release(files, diff_content)
+    if version_target is not None:
+        release_desc = (
+            f"bump version to {version_target}" if version_target else "bump version"
+        )
+        title = apply_ticket_prefix(f"chore(release): {release_desc}", ticket)
+        body = (
+            f"Release metadata\n\nVersion: {version_target}"
+            if version_target
+            else "Release metadata"
+        )
+        return title, body, {}
+
     config_obj = ctx_obj.get("config")
     config_dict = config_obj.to_dict() if config_obj else None
     generator = CommitMessageGenerator(config=config_dict)

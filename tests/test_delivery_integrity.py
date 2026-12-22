@@ -1529,3 +1529,152 @@ def test_wellmanifest_baseline_manifest_does_not_trigger_governance_gate(tmp_pat
         )
     )
     assert delivery.validate_legacy_governance(cwd=root) is False
+
+
+def test_legacy_goal_all_bumps_and_releases_clean_unreleased_source():
+    """Issue #266: legacy `goal -a -y --bump minor` on clean tree bumps instead of aborting."""
+    from goal.cli.version_state import VersionDecision, VersionSource
+    from goal.push.core import execute_push_workflow
+
+    source = VersionSource(
+        spec="VERSION",
+        path="VERSION",
+        selector="",
+        value="0.1.1",
+        origin="configured",
+    )
+    decision = VersionDecision(
+        current_version="0.1.1",
+        target_version="0.2.0",
+        reason="normal-bump",
+        sources=(source,),
+        baseline_version="0.1.1",
+        baseline_evidence=("git-tag:v0.1.1",),
+        registry_versions=(),
+        unavailable_registries=(),
+        derived_paths=(),
+    )
+    ctx_obj = {
+        "yes": True,
+        "markdown": False,
+        "config": {},
+        "user_config": {},
+        "all_flags": True,
+        "force_publish": True,
+        "force_publish_explicit": False,
+    }
+    patches = [
+        patch("goal.governance.delivery.resolve_delivery_policy", return_value=None),
+        patch("goal.governance.delivery.validate_legacy_governance", return_value=True),
+        patch("goal.push.core._has_committed_unreleased_sources", return_value=True),
+        patch("goal.publish.changes.committed_unreleased_source_files", return_value=["src/benefit/check.py"]),
+        patch("goal.push.core.check_pyproject_toml", return_value=None),
+        patch("goal.push.core._initialize_context"),
+        patch("goal.push.core._detect_project_types", return_value=["python"]),
+        patch("goal.push.core._bootstrap_projects"),
+        patch("goal.push.core.run_git"),
+        patch("goal.push.core.get_staged_files", return_value=[]),
+        patch("goal.push.core.get_diff_content", return_value=""),
+        patch("goal.push.core.get_diff_stats", return_value={}),
+        patch("goal.push.core.get_version_info", return_value=("0.1.1", "0.2.0", decision)),
+        patch("goal.cli.version_state.format_version_decision", return_value=[]),
+        patch("goal.push.core.run_test_stage", return_value=("Tests passed", 0)),
+        patch("goal.push.core.handle_todo_stage", return_value=True),
+        patch("goal.push.core.output_final_summary"),
+    ]
+    with ExitStack() as stack:
+        for ctx in patches:
+            stack.enter_context(ctx)
+        validate_versions = stack.enter_context(patch("goal.cli.version_state.validate_version_sources"))
+        commit_phase = stack.enter_context(patch("goal.push.core._handle_commit_phase", return_value=True))
+        publish = stack.enter_context(patch("goal.push.core.handle_publish", return_value=(True, None)))
+        create_tag = stack.enter_context(patch("goal.push.core.create_tag", return_value="v0.2.0"))
+        push = stack.enter_context(patch("goal.push.core.push_to_remote", return_value=True))
+        execute_push_workflow(
+            ctx_obj=ctx_obj,
+            bump="minor",
+            no_tag=False,
+            no_changelog=False,
+            no_version_sync=False,
+            no_publish=False,
+            force_publish=False,
+            message=None,
+            dry_run=False,
+            yes=True,
+            markdown=False,
+            split=False,
+            ticket=None,
+            abstraction=None,
+            todo=False,
+        )
+
+    validate_versions.assert_not_called()
+    commit_phase.assert_called_once()
+    assert commit_phase.call_args.args[3] == "chore(release): bump version to 0.2.0"
+    assert commit_phase.call_args.args[6] == ["src/benefit/check.py"]
+    publish.assert_called_once()
+    create_tag.assert_called_once_with("0.2.0", False)
+    push.assert_called_once()
+
+
+def test_explicit_force_publish_on_clean_unbumped_tree_still_fails_closed():
+    """Explicit --force-publish must keep requiring a pre-bumped version."""
+    from goal.cli.version_state import VersionDecision, VersionSource
+    from goal.push.core import execute_push_workflow
+
+    decision = VersionDecision(
+        current_version="0.1.1",
+        target_version="0.2.0",
+        reason="normal-bump",
+        sources=(VersionSource("VERSION", "VERSION", "", "0.1.1", "configured"),),
+        baseline_version="0.1.1",
+        baseline_evidence=("git-tag:v0.1.1",),
+        registry_versions=(),
+        unavailable_registries=(),
+        derived_paths=(),
+    )
+    ctx_obj = {
+        "yes": True,
+        "markdown": False,
+        "config": {},
+        "user_config": {},
+        "all_flags": True,
+        "force_publish": True,
+        "force_publish_explicit": True,
+    }
+    with (
+        patch("goal.governance.delivery.resolve_delivery_policy", return_value=None),
+        patch("goal.governance.delivery.validate_legacy_governance", return_value=False),
+        patch("goal.push.core.check_pyproject_toml", return_value=None),
+        patch("goal.push.core._initialize_context"),
+        patch("goal.push.core._detect_project_types", return_value=["python"]),
+        patch("goal.push.core._bootstrap_projects"),
+        patch("goal.push.core.run_git"),
+        patch("goal.push.core.get_staged_files", return_value=[]),
+        patch("goal.push.core.get_diff_content", return_value=""),
+        patch("goal.push.core.get_diff_stats", return_value={}),
+        patch("goal.push.core.get_version_info", return_value=("0.1.1", "0.2.0", decision)),
+        patch("goal.cli.version_state.format_version_decision", return_value=[]),
+        patch("goal.push.core.handle_todo_stage", return_value=True),
+        pytest.raises(
+            click.ClickException,
+            match="clean --force-publish requires an already synchronized, pre-bumped release version",
+        ),
+    ):
+        execute_push_workflow(
+            ctx_obj=ctx_obj,
+            bump="minor",
+            no_tag=False,
+            no_changelog=False,
+            no_version_sync=False,
+            no_publish=False,
+            force_publish=True,
+            message=None,
+            dry_run=False,
+            yes=True,
+            markdown=False,
+            split=False,
+            ticket=None,
+            abstraction=None,
+            todo=False,
+        )
