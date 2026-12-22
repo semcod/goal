@@ -39,6 +39,7 @@ from goal.push.stages import (
     handle_todo_stage,
 )
 from goal.push.preview import show_workflow_preview
+from goal.push.preview_index import dry_run_sees_pending_changes
 from goal.push.stages.tag import reuse_exact_annotated_tag
 from goal.push.tickets import add_slow_test_tickets_to_planfile
 
@@ -679,6 +680,7 @@ def _run_test_stage_or_exit(
     return test_result, test_exit_code
 
 
+@dry_run_sees_pending_changes
 def execute_push_workflow(
     ctx_obj: Dict[str, Any],
     bump: str,

@@ -78,13 +78,14 @@ def _format_markdown_dry_run(
         test_exit_code=0,
         actions=[
             "Detected project types",
-            "Staged changes",
+            "Read pending changes",
             "Generated commit message",
             "Planned version bump",
             "Planned changelog update",
             "Planned tag creation",
             "Planned push to remote",
         ],
+        dry_run=True,
     )
 
 

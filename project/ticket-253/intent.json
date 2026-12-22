@@ -1,0 +1,79 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-253",
+  "summary": "Plan a dry run from the same pending changes as the real run",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-253/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "goal/formatter.py",
+    "goal/push/core.py",
+    "goal/push/preview_index.py",
+    "goal/push/stages/dry_run.py",
+    "tests/test_dry_run_pending_changes.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "0657c38e8c32bbc9965b039af4b6a4cd7f03ea0d",
+    "outcome": "A dry run with unstaged or untracked changes plans the same release as the real run and changes nothing.",
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "budgets": {
+      "maxImplementationFiles": 5,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Changing how versions, tags or uploads are decided.",
+      "Registry reporting, which issue 262 covers."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Run the dry run against a temporary Git index and object store that hold every pending change.",
+      "components": [
+        {
+          "name": "dry-run",
+          "paths": [
+            "goal/push/**",
+            "goal/formatter.py",
+            "tests/test_dry_run_pending_changes.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "rollback": "Revert the commit; no stored state or format changes.",
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      }
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/",
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "Regression tests cover both reports and the full suite and gate pass."
+      }
+    ]
+  }
+}
