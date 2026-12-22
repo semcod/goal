@@ -1,3 +1,22 @@
+## [2.2.14] - 2026-12-22
+
+### Added
+- After an upload Goal reads the exact version back from the registry. A slow
+  registry never fails the release.
+
+### Changed
+- A package that is missing from PyPI is reported as a first release, and an
+  unreadable registry is reported with the reason.
+- The release workflow skips the PyPI upload when the version already exists.
+
+### Fixed
+- `goal -a` bumps and releases already merged source from a clean tree. Explicit
+  `--force-publish` and governed delivery modes still require a bumped version.
+- `goal --dry-run -a` plans from unstaged changes too and no longer says that
+  changes were committed.
+- A commit that changes only version declarations is named
+  `chore(release): bump version to <version>`.
+
 ## [2.2.13] - 2026-12-18
 
 ### Fixed
