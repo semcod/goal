@@ -187,6 +187,7 @@ def format_push_result(
     actions: List[str] = None,
     error: Optional[str] = None,
     analysis: Optional[Dict[str, Any]] = None,
+    dry_run: bool = False,
 ) -> str:
     """Format push command result as markdown."""
     formatter = MarkdownFormatter()
@@ -231,7 +232,11 @@ def format_push_result(
         formatter.add_list("Actions Performed", actions, ordered=True)
     if error:
         formatter.add_section("Error", error, code_block=True)
-    next_steps = _determine_next_steps(error, test_exit_code, new_version)
+    next_steps = (
+        ["Nothing was changed. Run the same command without --dry-run to apply this plan"]
+        if dry_run
+        else _determine_next_steps(error, test_exit_code, new_version)
+    )
     formatter.add_summary(actions_taken=actions or [], next_steps=next_steps)
     return formatter.render()
 
