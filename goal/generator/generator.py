@@ -241,7 +241,9 @@ class CommitMessageGenerator:
             scope = self.detect_scope(files)
 
             # Enhance title with conventional commit format
-            if result.get("title"):
+            if result.get("is_release_bump") and result.get("title"):
+                result["title"] = f"chore(release): {result['title']}"
+            elif result.get("title"):
                 result["title"] = f"{commit_type}({scope}): {result['title']}"
 
             return result

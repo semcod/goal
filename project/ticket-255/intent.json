@@ -1,0 +1,86 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-255",
+  "summary": "Release already merged source from a clean tree",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-255/**",
+    "goal/push/core.py",
+    "goal/push/stages/commit.py",
+    "goal/summary/generator.py",
+    "goal/generator/generator.py",
+    "tests/test_commit_generator.py",
+    "tests/test_delivery_integrity.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "5ded0b3683a63ef37869ae8001c602f28f8ad891",
+    "outcome": "Legacy goal -a bumps and releases committed unreleased source from a clean tree, and version-only release commits use chore(release): bump version to <version>.",
+    "complexity": "M",
+    "estimatedMinutes": 40,
+    "budgets": {
+      "maxImplementationFiles": 6,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Changing governed pull-request or direct-main pre-bumped release enforcement.",
+      "Relaxing explicit --force-publish validation on clean unbumped trees."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Keep explicit --force-publish and governed modes fail-closed; only flip clean_force_publish to a release bump commit for legacy all_flags runs with normal-bump/normal-bump-with-repair, and short-circuit strictly version-only diffs to chore(release).",
+      "components": [
+        {
+          "name": "clean-release-workflow",
+          "paths": [
+            "goal/push/core.py",
+            "goal/push/stages/commit.py",
+            "tests/test_delivery_integrity.py"
+          ]
+        },
+        {
+          "name": "release-commit-summary",
+          "paths": [
+            "goal/summary/generator.py",
+            "goal/generator/generator.py",
+            "tests/test_commit_generator.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "rollback": "Revert the commit; no stored state or migrations change.",
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      }
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -m pytest -q tests/test_delivery_integrity.py tests/test_commit_generator.py tests/test_release_only_delivery.py tests/test_committed_unreleased.py",
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "Regression tests cover clean legacy -a bump/release, fail-closed explicit --force-publish, and version-only release commit titles."
+      }
+    ]
+  }
+}
