@@ -117,6 +117,7 @@ class VersionDecision:
     registry_versions: tuple[tuple[str, str], ...]
     unavailable_registries: tuple[str, ...]
     derived_paths: tuple[str, ...]
+    new_packages: tuple[str, ...] = ()
 
     @property
     def managed_specs(self) -> tuple[str, ...]:
@@ -710,6 +711,29 @@ def _registry_evidence(
     return versions, tuple(unavailable)
 
 
+def _explain_missing_versions(labels: Sequence[str]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Separate registries that cannot be read from PyPI packages that do not exist yet."""
+    from goal.publish.state import ReleaseTarget, observe_package
+
+    unavailable: list[str] = []
+    new_packages: list[str] = []
+    for label in labels:
+        registry, _, package = label.partition(":")
+        if registry != "pypi" or not package:
+            unavailable.append(label)
+            continue
+        try:
+            observation = observe_package(ReleaseTarget(registry, package, "0"))
+        except ValueError as error:
+            unavailable.append(f"{label} ({error})")
+            continue
+        if observation.state == "missing":
+            new_packages.append(label)
+        else:
+            unavailable.append(f"{label} ({observation.reason})")
+    return tuple(unavailable), tuple(new_packages)
+
+
 def _derived_paths(sources: Sequence[VersionSource]) -> tuple[str, ...]:
     derived: list[str] = []
     for source in sources:
@@ -750,11 +774,13 @@ def resolve_version_decision(
         source.value for source in initial_sources if source.value is not None
     ]
     registry_unavailable: tuple[str, ...] = ()
+    new_packages: tuple[str, ...] = ()
     if registry_versions is None:
         registry_map, registry_unavailable = _registry_evidence(
             project_types,
             _highest_version(initial_values) or tag_version or "0.0.0",
         )
+        registry_unavailable, new_packages = _explain_missing_versions(registry_unavailable)
     else:
         registry_map = {
             str(name): normalize_version(str(value))
@@ -905,6 +931,7 @@ def resolve_version_decision(
         registry_versions=tuple(sorted(registry_map.items())),
         unavailable_registries=registry_unavailable,
         derived_paths=_derived_paths(sources),
+        new_packages=new_packages,
     )
 
 
@@ -1063,6 +1090,11 @@ def format_version_decision(decision: VersionDecision) -> list[str]:
         lines.append(f"  {source.spec} [{source.origin}]: {state}")
     if decision.derived_paths:
         lines.append("Derived updates: " + ", ".join(decision.derived_paths))
+    if decision.new_packages:
+        lines.append(
+            "Not in the registry yet, this will be the first release: "
+            + ", ".join(decision.new_packages)
+        )
     if decision.unavailable_registries:
         lines.append(
             "Registry evidence unavailable: "
