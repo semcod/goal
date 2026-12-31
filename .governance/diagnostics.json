@@ -93,7 +93,7 @@
     },
     "GOV-BRANCH-LIFECYCLE-002": {
       "message": "Remote branches exist without ownership by an open pull request.",
-      "remediation": "Observe the exact branch head and open/closed PR history; preserve unmerged work and reconcile its intent before choosing continued delivery or an explicitly authorized discard. Do not create an empty PR or delete a branch merely to satisfy this check.",
+      "remediation": "Observe the exact branch head and open/closed PR history; preserve unmerged work and reconcile its intent before choosing continued delivery or an explicitly authorized discard; after the owner's decision is merged, retire_ticket_branch.py retires the exact ref. Do not create an empty PR or delete a branch merely to satisfy this check.",
       "documentation": "error/GOV-WORKSPACE-LIFECYCLE.md"
     },
     "GOV-BRANCH-LIFECYCLE-003": {
@@ -106,6 +106,16 @@
       "remediation": "Reduce the slice or obtain fresh authorization for a larger bounded intent.",
       "documentation": null
     },
+    "GOV-IDLE-TAKEOVER-001": {
+      "message": "Idle takeover was refused: the ticket is active, frozen, integrated, noncanonical, disabled by policy or its lease changed concurrently.",
+      "remediation": "Read the reported state on .subactor/cache/autonomy-board.md; continue only an IDLE_TAKEOVER_ELIGIBLE ticket, otherwise assist, reconcile or request an accepted handoff.",
+      "documentation": "error/GOV-IDLE-TAKEOVER.md"
+    },
+    "GOV-IDLE-TAKEOVER-002": {
+      "message": "Idle takeover could not observe the repository or write its snapshot, receipt, lease or board.",
+      "remediation": "Preserve the worktree, fix the reported read or write failure and re-run observe before any takeover.",
+      "documentation": "error/GOV-IDLE-TAKEOVER.md"
+    },
     "GOV-CHANGE-LEASE-001": {
       "message": "A change lease, transition request or receipt is malformed or not closed.",
       "remediation": "Rebuild the document from the managed change-lease schema without undeclared fields.",
@@ -113,7 +123,7 @@
     },
     "GOV-CHANGE-LEASE-002": {
       "message": "Change authority is stale or its receipt trace is not monotonic.",
-      "remediation": "Read the authoritative lease and retry with its exact revision, fencing token and phase.",
+      "remediation": "Have the controller verify the calling writer/session and supply current revision, fencing token and phase. A different writer requires the accepted handoff described in error/GOV-WORK-START.md; never copy the holder identity.",
       "documentation": "error/GOV-CHANGE-LEASE.md"
     },
     "GOV-CHANGE-LEASE-003": {
@@ -231,6 +241,11 @@
       "remediation": "Route the shared path through the manifest-declared integration workstream without transferring path ownership.",
       "documentation": null
     },
+    "GOV-HOST-MERGE-001": {
+      "message": "Host instructions carry the superseded autonomous-merge block that allows agents to merge on green or bypass review.",
+      "remediation": "Preview and apply scripts/host_publication_policy.py from the standard in an owned ticket; only the independent Validator may approve and merge.",
+      "documentation": "error/GOV-HOST-MERGE.md"
+    },
     "GOV-INTENT-001": {
       "message": "Implementation changed before the ticket entered an implementation state.",
       "remediation": "Record authorization and move the active ticket to EDIT, VALIDATION or PUBLICATION before changing implementation.",
@@ -281,6 +296,16 @@
       "remediation": "Replace the local path with a repository-relative reference and sanitize committed logs.",
       "documentation": null
     },
+    "GOV-PHYS-001": {
+      "message": "A changed path carries a declared physical contract but the intent declares no physical change for it.",
+      "remediation": "Declare every changed physical property with before, after and hardware acceptance checks, or property none with a rationale.",
+      "documentation": "error/GOV-PHYS.md"
+    },
+    "GOV-PHYS-002": {
+      "message": "The adopter's physical contract declaration is missing required fields or unreadable.",
+      "remediation": "Repair physical-contracts.json; the gate fails closed while it is invalid.",
+      "documentation": "error/GOV-PHYS.md"
+    },
     "GOV-POLICY-DSL-001": {
       "message": "CONTRIBUTING.md or its pinned Policy DSL runtime is invalid.",
       "remediation": "Restore the managed Policy DSL files or correct the selected dsl fences, then rerun the governance gate.",
@@ -290,6 +315,11 @@
       "message": "The protected workflow cannot bind a live pull-request state to its event.",
       "remediation": "Re-acquire the pull request through the GitHub API and retry the workflow; do not skip open-PR ticket, scope or approval enforcement.",
       "documentation": null
+    },
+    "GOV-PUSH-001": {
+      "message": "A push would update a declared target branch directly.",
+      "remediation": "Push the ticket branch and open a pull request; the validator merges it into the target branch.",
+      "documentation": "error/GOV-PUSH.md"
     },
     "GOV-REMEDIATION-001": {
       "message": "A diagnostic remediation intent is malformed, unresolved or semantically unsafe.",
@@ -336,6 +366,11 @@
       "remediation": "Install a compatible Goal release and use one active standard-adoption ticket to prepare, review and restage the immutable update.",
       "documentation": "error/GOV-STANDARD-UPDATE.md"
     },
+    "GOV-STANDARD-PACK-001": {
+      "message": "The repository does not satisfy the standard-pack baseline selected by its governance profile.",
+      "remediation": "Adopt every pack required by the selected profile at or above its minimum level, then rerun standard_pack_check.py --strict.",
+      "documentation": null
+    },
     "GOV-SYNC-001": {
       "message": "A managed governance file does not match its pinned SHA-256 digest.",
       "remediation": "Adopt or upgrade the complete immutable package through Goal; do not patch managed payload files manually.",
@@ -345,6 +380,11 @@
       "message": "Implementation changed without exactly one active ticket.",
       "remediation": "Keep the owning ticket IN_PROGRESS through implementation publication; after merge, let the protected controller emit the external terminal receipt without a repository closure commit.",
       "documentation": "error/GOV-TICKET-001.md"
+    },
+    "GOV-TICKET-EXTERNAL-001": {
+      "message": "The selected external ticket backend has no valid active local adapter.",
+      "remediation": "Refresh the repository-local adapter from the external ticket system and keep its bounded scope, state and source evidence consistent.",
+      "documentation": null
     },
     "GOV-TICKET-ACTIVITY-001": {
       "message": "Ticket activity cannot be resolved safely from the managed policy and clone-external terminal receipt registry.",
@@ -451,6 +491,11 @@
       "remediation": "Serialize the work or narrow allowedPaths until each changed path has exactly one owner.",
       "documentation": null
     },
+    "GOV-WORKSTREAM-005": {
+      "message": "A repository path has no owning workstream, so no ticket can change it.",
+      "remediation": "Add the path to a workstream's ownedPaths in the governance manifest through a governance ticket.",
+      "documentation": null
+    },
     "GOV-WORKTREE-OVERLAP-001": {
       "message": "Two worktrees of the same repository are changing the same paths.",
       "remediation": "Stop one writer, declare conflictsWith, or move the overlapping paths to a single ticket / integration workstream before merge.",
@@ -500,6 +545,11 @@
       "message": "The migration authorization was consumed or its one-use base or ticket changed.",
       "remediation": "Preserve the source; reobserve the exact subject and protected grant before a bounded successor action.",
       "documentation": "error/GOV-SNAPSHOT-MIGRATION.md"
+    },
+    "GOV-VERSION-001": {
+      "message": "Declared package version does not match root VERSION specification.",
+      "remediation": "Synchronize package manifests (pyproject.toml, setup.py, package.json, Cargo.toml) and code declarations with the authoritative VERSION file.",
+      "documentation": "error/GOV-VERSION.md"
     }
   }
 }

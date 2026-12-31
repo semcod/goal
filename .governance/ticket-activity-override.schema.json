@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://wellmanifest.dev/schemas/new-project/ticket-activity-override.v1.schema.json",
+  "$id": "https://wellmanifest.com/schemas/new-project/ticket-activity-override.v1.schema.json",
   "title": "Target-owned ticket activity policy override",
   "type": "object",
   "additionalProperties": false,

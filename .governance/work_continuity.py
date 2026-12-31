@@ -10,15 +10,21 @@ durability still requires a protected external receipt store.
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack, contextmanager
+import errno
 import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tempfile
+import secrets
+from contextvars import ContextVar
+import time
 from datetime import datetime, timezone
 from typing import Any, Iterable
 from urllib.parse import urlsplit
@@ -57,6 +63,9 @@ IGNORED_DIRECTORIES = [
     ".subactor/cache/",
     ".subactor/snapshots/",
 ]
+
+
+_TRANSACTION_PARENTS = ContextVar("continuity_transaction_parents", default=None)
 
 
 class ContinuityError(RuntimeError):
@@ -394,7 +403,9 @@ def validate_index(value: Any) -> dict[str, Any]:
         safe_id(entry["sessionId"], "index sessionId")
         reference(entry["eventRef"], "index eventRef", kind="receipt")
         reference(entry["checkpointRef"], "index checkpointRef", kind="receipt")
-        if not isinstance(entry["checkpointSequence"], int) or entry["checkpointSequence"] < 1:
+        if (not isinstance(entry["checkpointSequence"], int)
+                or isinstance(entry["checkpointSequence"], bool)
+                or entry["checkpointSequence"] < 1):
             fail("GOV-CONTINUITY-001", "index checkpointSequence is invalid")
         timestamp(entry["recordedAt"], "index recordedAt")
     timestamp(index["updatedAt"], "index updatedAt")
@@ -495,21 +506,209 @@ def load_local_manifest(root: Path) -> dict[str, Any]:
     return validate_manifest_value(load_json(root / ".subactor" / "manifest.json"))
 
 
+def namespace_module():
+    spec = importlib.util.spec_from_file_location(
+        "_continuity_namespace", Path(__file__).with_name("continuity_namespace.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def storage_paths(root: Path) -> tuple[Path, Path, int, int]:
     continuity = load_local_manifest(root)["continuity"]
-    return (
+    legacy = (
         root / continuity["eventStreamPath"],
         root / continuity["checkpointIndexPath"],
         continuity["checkpointIndexMaxEntries"],
         continuity["checkpointIndexMaxBytes"],
     )
+    return namespace_module().select(root, repository_ref(root), legacy, sys.modules[__name__])
+
+
+
+@contextmanager
+def _posix_parent_directory(path: Path, create: bool):
+    no_follow, directory_flag = getattr(os, "O_NOFOLLOW", None), getattr(os, "O_DIRECTORY", None)
+    if no_follow is None or directory_flag is None:
+        fail("GOV-CONTINUITY-001", "safe continuity directory opens are unavailable")
+    flags = os.O_RDONLY | directory_flag | no_follow | getattr(os, "O_CLOEXEC", 0)
+    directories = [os.open(path.anchor, flags)]
+    try:
+        for part in path.parts[1:-1]:
+            try:
+                child = os.open(part, flags, dir_fd=directories[-1])
+            except FileNotFoundError:
+                if not create:
+                    raise
+                try:
+                    os.mkdir(part, mode=0o700, dir_fd=directories[-1])
+                except FileExistsError:
+                    pass
+                child = os.open(part, flags, dir_fd=directories[-1])
+            directories.append(child)
+        def verify():
+            for parent, child, part in zip(directories, directories[1:], path.parts[1:-1]):
+                named, held = os.stat(part, dir_fd=parent, follow_symlinks=False), os.fstat(child)
+                if not stat.S_ISDIR(named.st_mode) or (named.st_dev, named.st_ino) != (held.st_dev, held.st_ino):
+                    fail("GOV-CONTINUITY-001", "continuity parent identity changed")
+        yield directories[-1], verify
+    finally:
+        for descriptor in reversed(directories):
+            os.close(descriptor)
+
+
+@contextmanager
+def _parent_directory(path: Path, create: bool):
+    path = path.absolute()
+    if not path.name or ".." in path.parts:
+        fail("GOV-CONTINUITY-001", "continuity needs a confined file path")
+    bindings = _TRANSACTION_PARENTS.get()
+    if bindings is not None:
+        if path.parent not in bindings:
+            fail("GOV-CONTINUITY-001", "continuity path was not bound before the transaction")
+        descriptor, verify = bindings[path.parent]
+        verify()
+        yield descriptor, verify
+        return
+    with ExitStack() as handles:
+        try:
+            if os.name == "posix":
+                descriptor, raw_verify = handles.enter_context(_posix_parent_directory(path, create))
+            elif os.name == "nt":
+                handles.enter_context(_windows_stream_descriptor(path, create, parents_only=True))
+                descriptor, raw_verify = None, lambda: None
+            else:
+                fail("GOV-CONTINUITY-001", "safe continuity directories are unavailable")
+        except FileNotFoundError:
+            raise
+        except (OSError, NotImplementedError) as error:
+            raise ContinuityError("GOV-CONTINUITY-001", "continuity directory is unsafe or unavailable") from error
+        def verify():
+            try:
+                raw_verify()
+            except (OSError, NotImplementedError) as error:
+                raise ContinuityError("GOV-CONTINUITY-001", "continuity directory identity is unavailable") from error
+        verify()
+        yield descriptor, verify
+
+
+@contextmanager
+def _posix_stream_descriptor(path: Path, append: bool):
+    with _parent_directory(path, append) as (directory, verify):
+        flags = (os.O_WRONLY | os.O_CREAT | os.O_APPEND) if append else os.O_RDONLY
+        flags |= os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NONBLOCK", 0)
+        descriptor = os.open(path.name, flags, 0o600, dir_fd=directory)
+        try:
+            yield descriptor
+            verify()
+        finally:
+            os.close(descriptor)
+
+
+@contextmanager
+def _windows_stream_descriptor(path: Path, append: bool, *, readwrite: bool = False, parents_only: bool = False):
+    # Open reparse points themselves. Held directory handles omit DELETE
+    # sharing, so parent names cannot be replaced during the file operation.
+    # https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew
+    import ctypes
+    from ctypes import wintypes
+    import msvcrt
+    if len(path.anchor) != 3 or path.anchor[1:] != ":\\":
+        fail("GOV-CONTINUITY-001", "continuity requires an absolute local drive path")
+    class FileInformation(ctypes.Structure):
+        _fields_ = [("attributes", wintypes.DWORD), ("creation", wintypes.FILETIME),
+                    ("access", wintypes.FILETIME), ("write", wintypes.FILETIME),
+                    ("volume", wintypes.DWORD), ("sizeHigh", wintypes.DWORD),
+                    ("sizeLow", wintypes.DWORD), ("links", wintypes.DWORD),
+                    ("indexHigh", wintypes.DWORD), ("indexLow", wintypes.DWORD)]
+    api = ctypes.WinDLL("kernel32", use_last_error=True)
+    api.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                               wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    api.CreateFileW.restype = wintypes.HANDLE
+    api.GetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.POINTER(FileInformation)]
+    api.GetFileInformationByHandle.restype = wintypes.BOOL
+    api.CloseHandle.argtypes = [wintypes.HANDLE]
+    api.CloseHandle.restype = wintypes.BOOL
+    invalid = ctypes.c_void_p(-1).value
+    handles = []
+    descriptor = None
+    def open_handle(candidate, directory=False):
+        # Attribute-only handles do not participate in delete-sharing checks.
+        # FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES protects empty parents too.
+        access = 0x81 if directory else (
+            0xC0000080 if readwrite else (0x40000080 if append else 0x80000000))
+        flags = 0x00200000 | (0x02000000 if directory else 0)
+        creation = 4 if append and not directory else 3  # OPEN_ALWAYS / OPEN_EXISTING
+        handle = api.CreateFileW(str(candidate), access, 3, None, creation, flags, None)
+        if handle == invalid:
+            error = ctypes.get_last_error()
+            if error in (2, 3):
+                raise FileNotFoundError(errno.ENOENT, "continuity path is absent", str(candidate))
+            raise ctypes.WinError(error)
+        handles.append(handle)
+        metadata = FileInformation()
+        if not api.GetFileInformationByHandle(handle, ctypes.byref(metadata)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if metadata.attributes & 0x400 or bool(metadata.attributes & 0x10) != directory:
+            fail("GOV-CONTINUITY-001", "continuity paths must not be reparse points or unexpected types")
+        if not directory and metadata.links != 1:
+            fail("GOV-CONTINUITY-001", "continuity stream must be a single-linked regular file")
+        return handle
+    try:
+        open_handle(Path(path.anchor), directory=True)
+        current = Path(path.anchor)
+        for part in path.parts[1:-1]:
+            current /= part
+            try:
+                open_handle(current, directory=True)
+            except FileNotFoundError:
+                if not append:
+                    raise
+                try:
+                    current.mkdir(mode=0o700)
+                except FileExistsError:
+                    pass
+                open_handle(current, directory=True)
+        if parents_only:
+            yield None
+            return
+        handle = open_handle(path)
+        descriptor = msvcrt.open_osfhandle(
+            handle, os.O_BINARY | os.O_NOINHERIT | (
+                os.O_RDWR if readwrite else ((os.O_WRONLY | os.O_APPEND) if append else os.O_RDONLY))
+        )
+        handles.pop()  # The CRT descriptor now owns the file handle.
+        yield descriptor
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+        for handle in reversed(handles):
+            api.CloseHandle(handle)
+
+
+@contextmanager
+def _stream_descriptor(path: Path, append: bool):
+    candidate = path.absolute()
+    if not candidate.name or ".." in candidate.parts:
+        fail("GOV-CONTINUITY-001", "continuity stream needs a confined file path")
+    adapter = _windows_stream_descriptor if os.name == "nt" else _posix_stream_descriptor
+    try:
+        with adapter(candidate, append) as descriptor:
+            metadata = os.fstat(descriptor)
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+                fail("GOV-CONTINUITY-001", "continuity stream must be a single-linked regular file")
+            yield descriptor
+    except FileNotFoundError:
+        if not append:
+            raise
+        fail("GOV-CONTINUITY-001", "continuity stream parent disappeared before creation")
+    except OSError as error:
+        fail("GOV-CONTINUITY-001", f"cannot safely access continuity stream: {error}")
 
 
 def iter_events(path: Path) -> Iterable[dict[str, Any]]:
-    if not path.exists():
-        return
     try:
-        with path.open("rb") as stream:
+        with _stream_descriptor(path, append=False) as descriptor, os.fdopen(descriptor, "rb", closefd=False) as stream:
             for number, raw in enumerate(stream, start=1):
                 if len(raw) > 1024 * 1024:
                     fail("GOV-CONTINUITY-001", f"event line {number} exceeds the bounded event size")
@@ -520,6 +719,8 @@ def iter_events(path: Path) -> Iterable[dict[str, Any]]:
                 except (UnicodeError, json.JSONDecodeError) as exc:
                     fail("GOV-CONTINUITY-002", f"event stream line {number} is invalid: {exc}")
                 yield validate_event(value)
+    except FileNotFoundError:
+        return
     except ContinuityError:
         raise
     except OSError as exc:
@@ -555,16 +756,12 @@ def event_state(events: Iterable[dict[str, Any]], repository: str) -> tuple[list
 
 
 def append_event(path: Path, event: dict[str, Any]) -> None:
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     payload = canonical_bytes(event) + b"\n"
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-    try:
+    with _stream_descriptor(path, append=True) as descriptor:
         offset = 0
         while offset < len(payload):
             offset += os.write(descriptor, payload[offset:])
         os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
 
 
 def index_from_events(repository: str, events: list[dict[str, Any]], maximum: int) -> dict[str, Any]:
@@ -594,48 +791,223 @@ def index_from_events(repository: str, events: list[dict[str, Any]], maximum: in
     return validate_index(value)
 
 
-def write_index(path: Path, value: dict[str, Any], maximum_bytes: int) -> None:
+def index_payload(value: dict[str, Any], maximum_bytes: int) -> bytes:
     payload = json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False).encode("utf-8") + b"\n"
     if len(payload) > maximum_bytes:
         fail("GOV-CONTINUITY-001", "checkpoint index exceeds its bounded byte limit")
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    descriptor, temporary_name = tempfile.mkstemp(prefix="checkpoint-index.", suffix=".json", dir=path.parent)
-    temporary = Path(temporary_name)
-    try:
-        if hasattr(os, "fchmod"):
-            os.fchmod(descriptor, 0o600)
-        with os.fdopen(descriptor, "wb") as stream:
-            stream.write(payload)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-        try:
-            directory_descriptor = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    return payload
+
+
+def write_index(path: Path, value: dict[str, Any], maximum_bytes: int) -> None:
+    payload = index_payload(value, maximum_bytes)
+    if not path.name or ".." in path.absolute().parts:
+        fail("GOV-CONTINUITY-001", "continuity index needs a confined file path")
+    path = path.absolute()
+    with _parent_directory(path, True) as (directory, verify):
+        if os.name == "posix":
+            temporary = "checkpoint-index." + secrets.token_hex(16) + ".json"
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+            descriptor = os.open(temporary, flags, 0o600, dir_fd=directory)
             try:
-                os.fsync(directory_descriptor)
+                with os.fdopen(descriptor, "wb") as stream:
+                    stream.write(payload)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                verify()
+                os.replace(temporary, path.name, src_dir_fd=directory, dst_dir_fd=directory)
+                verify()
+                try:
+                    os.fsync(directory)
+                except OSError:
+                    pass  # Preserve support for filesystems without directory fsync.
             finally:
-                os.close(directory_descriptor)
-        except OSError:
-            pass
+                try:
+                    os.unlink(temporary, dir_fd=directory)
+                except FileNotFoundError:
+                    pass
+        else:
+            # All Windows ancestors remain held without DELETE sharing until
+            # replacement and cleanup finish. Preserve native atomic replace.
+            descriptor, name = tempfile.mkstemp(prefix="checkpoint-index.", suffix=".json", dir=path.parent)
+            temporary = Path(name)
+            try:
+                with os.fdopen(descriptor, "wb") as stream:
+                    stream.write(payload)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(temporary, path)
+            finally:
+                if temporary.exists():
+                    temporary.unlink()
+
+
+@contextmanager
+def _posix_lock_descriptor(path: Path):
+    with _parent_directory(path, True) as (directory, verify_parent):
+        descriptor = os.open(path.name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW
+                             | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NONBLOCK", 0),
+                             0o600, dir_fd=directory)
+        try:
+            def verify_identity():
+                verify_parent()
+                named = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+                held = os.fstat(descriptor)
+                if (not stat.S_ISREG(named.st_mode) or named.st_nlink != 1
+                        or (named.st_dev, named.st_ino) != (held.st_dev, held.st_ino)):
+                    fail("GOV-CONTINUITY-001", "continuity lock file identity changed")
+            yield descriptor, verify_identity
+        finally:
+            os.close(descriptor)
+
+
+@contextmanager
+def _lock_descriptor(path: Path):
+    with ExitStack() as handles:
+        try:
+            if os.name == "nt":
+                # No DELETE sharing on any held handle: Windows cannot rename
+                # the parent or lock while this transaction owns those handles.
+                descriptor = handles.enter_context(_windows_stream_descriptor(path, True, readwrite=True))
+                verify = lambda: None
+            elif os.name == "posix":
+                descriptor, verify = handles.enter_context(_posix_lock_descriptor(path))
+            else:
+                fail("GOV-CONTINUITY-001", "safe continuity transaction locking is unavailable")
+        except (OSError, NotImplementedError) as error:
+            raise ContinuityError("GOV-CONTINUITY-001", "continuity transaction lock path is unsafe or unavailable") from error
+        def verify_identity():
+            try:
+                verify()
+            except (OSError, NotImplementedError) as error:
+                raise ContinuityError("GOV-CONTINUITY-001", "continuity transaction lock identity is unavailable") from error
+        # Exceptions from the transaction body keep their original meaning,
+        # notably interrupted journal/index writes which exact replay repairs.
+        yield descriptor, verify_identity
+
+
+@contextmanager
+def storage_transaction(event_path: Path, *additional_paths: Path):
+    """Bind every storage parent before waiting; never unlink the OS-owned lock."""
+    candidates = (event_path, *additional_paths)
+    if any(not path.name or ".." in path.absolute().parts for path in candidates):
+        fail("GOV-CONTINUITY-001", "continuity transaction needs confined file paths")
+    paths = [path.absolute() for path in candidates]
+    lock_path = paths[0].with_name(paths[0].name + ".lock")
+    with ExitStack() as handles:
+        bindings = {}
+        for path in paths:
+            if path.parent not in bindings:
+                bindings[path.parent] = handles.enter_context(_parent_directory(path, True))
+        token = _TRANSACTION_PARENTS.set(bindings)
+        try:
+            with _lock_descriptor(lock_path) as (descriptor, verify_lock):
+                def verify_identity():
+                    for _, verify in bindings.values():
+                        verify()
+                    verify_lock()
+                with _locked_transaction(descriptor, verify_identity):
+                    verify_identity()
+                    yield
+        finally:
+            _TRANSACTION_PARENTS.reset(token)
+
+
+@contextmanager
+def _locked_transaction(descriptor, verify_identity):
+    acquired = False
+    try:
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+            fail("GOV-CONTINUITY-001", "continuity transaction lock must be a regular private file")
+        if os.name == "nt":
+            import msvcrt
+            def acquire():
+                os.lseek(descriptor, 0, os.SEEK_SET)
+                msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+            def unlock():
+                os.lseek(descriptor, 0, os.SEEK_SET)
+                msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            def acquire():
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            def unlock():
+                fcntl.flock(descriptor, fcntl.LOCK_UN)
+        deadline = time.monotonic() + 30
+        while True:
+            verify_identity()
+            try:
+                acquire()
+                acquired = True
+                break
+            except OSError as error:
+                if error.errno not in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
+                    raise
+                if time.monotonic() >= deadline:
+                    fail("GOV-CONTINUITY-001", "continuity transaction lock acquisition timed out")
+                time.sleep(0.05)
+        verify_identity()
+        yield
     finally:
-        if temporary.exists():
-            temporary.unlink()
+        if acquired:
+            unlock()
 
 
 def commit_event(root: Path, event: dict[str, Any]) -> dict[str, Any]:
     repository = repository_ref(root)
     event_path, index_path, maximum, maximum_bytes = storage_paths(root)
-    events, _ = event_state(iter_events(event_path), repository)
-    matching = next((existing for existing in events if existing["eventRef"] == event["eventRef"]), None)
-    if matching is not None:
-        if matching != event:
-            fail("GOV-CONTINUITY-002", "event reference already binds different content")
-        return {"status": "already-recorded", "event": event}
-    candidate = events + [event]
-    event_state(candidate, repository)
-    append_event(event_path, event)
-    write_index(index_path, index_from_events(repository, candidate, maximum), maximum_bytes)
-    return {"status": "recorded", "event": event}
+    validate_event(event)
+    with storage_transaction(event_path, index_path):
+        events, _ = event_state(iter_events(event_path), repository)
+        matching = next((existing for existing in events if existing["eventRef"] == event["eventRef"]), None)
+        if matching is not None:
+            if matching != event:
+                fail("GOV-CONTINUITY-002", "event reference already binds different content")
+            # An append can survive a failed index replace. The journal is
+            # authoritative for this advisory projection; exact replay heals it.
+            write_index(index_path, index_from_events(repository, events, maximum), maximum_bytes)
+            return {"status": "already-recorded", "event": event}
+        candidate = events + [event]
+        event_state(candidate, repository)
+        index = index_from_events(repository, candidate, maximum)
+        index_payload(index, maximum_bytes)  # Reject bounded-size failure before append.
+        append_event(event_path, event)
+        write_index(index_path, index, maximum_bytes)
+        return {"status": "recorded", "event": event}
+
+
+def resolve_compact_target_branch(root: Path) -> str:
+    candidates = (
+        root / ".governance" / "manifest.json",
+        root / ".governance" / "manifest.base.json",
+        root / "governance" / "manifest.hub.json",
+    )
+    targets: list[str] = []
+    for cand in candidates:
+        if cand.is_file():
+            try:
+                manifest_data = json.loads(cand.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            delivery_cfg = manifest_data.get("delivery")
+            if isinstance(delivery_cfg, dict):
+                tb = delivery_cfg.get("targetBranches")
+                if isinstance(tb, list):
+                    for b in tb:
+                        if isinstance(b, str) and b and b not in targets:
+                            targets.append(b)
+            rep_cfg = manifest_data.get("repositoryPolicy", {}).get("delivery", {})
+            if isinstance(rep_cfg, dict):
+                tb = rep_cfg.get("targetBranches")
+                if isinstance(tb, list):
+                    for b in tb:
+                        if isinstance(b, str) and b and b not in targets:
+                            targets.append(b)
+            if targets:
+                break
+    if len(targets) == 1:
+        return targets[0]
+    fail("GOV-CONTINUITY-001", "intent target branch must be a bounded non-empty string")
 
 
 def intent_state(root: Path, ticket: str) -> tuple[dict[str, Any], str, str, str]:
@@ -666,6 +1038,8 @@ def intent_state(root: Path, ticket: str) -> tuple[dict[str, Any], str, str, str
         fail("GOV-CONTINUITY-003", "ticket intent workstream is invalid")
     delivery = value.get("delivery")
     target_branch = delivery.get("targetBranch") if isinstance(delivery, dict) else None
+    if target_branch is None:
+        target_branch = resolve_compact_target_branch(root)
     git_ref(target_branch, "intent target branch")
     scope = {
         "ticket": value.get("ticket"),
@@ -681,14 +1055,62 @@ def intent_state(root: Path, ticket: str) -> tuple[dict[str, Any], str, str, str
 
 
 def parse_pending(value: str) -> dict[str, Any]:
-    fields = value.split(",", 3)
-    if len(fields) not in {3, 4}:
-        fail("GOV-CONTINUITY-001", "--pending expects kind,state,idempotencyKey[,effectRef]")
+    text = value.strip()
+    example = (
+        "Example: --pending validation,in-flight,"
+        "idempotency:continuity-validation,receipt:run/42"
+    )
+    if text.startswith("{"):
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as error:
+            fail(
+                "GOV-CONTINUITY-001",
+                f"--pending JSON is invalid ({error.msg}); expected kind, state, "
+                f"idempotencyKey and optional effectRef. {example}",
+            )
+        required = {"kind", "state", "idempotencyKey"}
+        allowed = required | {"effectRef"}
+        if not isinstance(data, dict) or not required <= set(data) or not set(data) <= allowed:
+            fail(
+                "GOV-CONTINUITY-001",
+                "--pending JSON must be an object with kind, state, idempotencyKey "
+                f"and optional effectRef. {example}",
+            )
+        fields = [
+            data["kind"],
+            data["state"],
+            data["idempotencyKey"],
+            data.get("effectRef"),
+        ]
+    else:
+        fields = text.split(",")
+        if len(fields) not in {3, 4}:
+            fail(
+                "GOV-CONTINUITY-001",
+                f"--pending received {len(fields)} field(s) from {value!r}; expected "
+                "3 or 4 comma-separated fields: kind,state,idempotencyKey[,effectRef]. "
+                f"Use commas, quote the value, and repeat --pending per effect. {example}",
+            )
+        fields = [field.strip() for field in fields]
+    kind, state, idempotency_key = fields[:3]
+    effect_ref = fields[3] if len(fields) == 4 and fields[3] else None
+    if not all(isinstance(item, str) and item for item in (kind, state, idempotency_key)):
+        fail(
+            "GOV-CONTINUITY-001",
+            "--pending kind, state and idempotencyKey must be non-empty strings. "
+            f"{example}",
+        )
+    if effect_ref is not None and not isinstance(effect_ref, str):
+        fail(
+            "GOV-CONTINUITY-001",
+            f"--pending effectRef must be a string or omitted. {example}",
+        )
     return {
-        "kind": fields[0],
-        "state": fields[1],
-        "idempotencyKey": fields[2],
-        "effectRef": fields[3] if len(fields) == 4 and fields[3] else None,
+        "kind": kind,
+        "state": state,
+        "idempotencyKey": idempotency_key,
+        "effectRef": effect_ref,
     }
 
 
@@ -849,9 +1271,10 @@ def rebuild_index(args: argparse.Namespace) -> dict[str, Any]:
     root = args.root.resolve()
     repository = repository_ref(root)
     event_path, index_path, maximum, maximum_bytes = storage_paths(root)
-    events, _ = event_state(iter_events(event_path), repository)
-    index = index_from_events(repository, events, maximum)
-    write_index(index_path, index, maximum_bytes)
+    with storage_transaction(event_path, index_path):
+        events, _ = event_state(iter_events(event_path), repository)
+        index = index_from_events(repository, events, maximum)
+        write_index(index_path, index, maximum_bytes)
     return {"status": "rebuilt", "entries": len(index["entries"]), "index": str(index_path.relative_to(root))}
 
 
@@ -1028,6 +1451,11 @@ def parser() -> argparse.ArgumentParser:
     pin_parser = subparsers.add_parser("verify-pin", help="validate only the local immutable standard pin")
     pin_parser.add_argument("--root", type=Path, default=Path.cwd())
     pin_parser.add_argument("--staged", action="store_true", help="read managed candidates from the Git index")
+    namespace_parser = subparsers.add_parser("init-namespace", help="plan an isolated repository advisory store")
+    namespace_parser.add_argument("--root", type=Path, default=Path.cwd())
+    namespace_parser.add_argument("--expected-legacy-repository", required=True)
+    namespace_parser.add_argument("--expected-legacy-sha256", required=True)
+    namespace_parser.add_argument("--apply", action="store_true")
     return result
 
 
@@ -1047,6 +1475,8 @@ def main() -> int:
             output = verify(args)
         elif args.command == "rebuild-index":
             output = rebuild_index(args)
+        elif args.command == "init-namespace":
+            output = namespace_module().initialize(args, sys.modules[__name__])
         else:
             output = verify_pin(args)
         print(json.dumps(output, indent=2, sort_keys=True, ensure_ascii=False))

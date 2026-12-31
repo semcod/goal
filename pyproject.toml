@@ -77,8 +77,8 @@ python_files = ["test_*.py"]
 addopts = "-p wellmanifest_governance"
 
 [tool.wellmanifest]
-standard = "0.20.32"
-revision = "b6ba9c21a65a6a5648ecf904b64c3b75295e136f"
+standard = "0.20.190"
+revision = "adad41a1600bc09af252a1f341e2c02de89da37f"
 gate = "project/governance-check.sh"
 
 [tool.tox]

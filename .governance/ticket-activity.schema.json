@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://wellmanifest.dev/schemas/new-project/ticket-activity.v1.schema.json",
+  "$id": "https://wellmanifest.com/schemas/new-project/ticket-activity.v1.schema.json",
   "type": "object",
   "additionalProperties": false,
   "required": ["$schema", "schema", "registry", "terminalOutcomes", "unsupportedOutcomePolicy"],
@@ -29,7 +29,8 @@
           "verification": {
             "enum": [
               "git-ancestry",
-              "git-ancestry-or-rewritten-patch-series"
+              "git-ancestry-or-rewritten-patch-series",
+              "owner-decision"
             ]
           },
           "releasesReservation": {"const": true}

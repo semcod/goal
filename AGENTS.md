@@ -11,6 +11,7 @@ navigation only and are never fetched or executed by an agent.
 - Local adoption lock: [.governance/manifest.lock.json](.governance/manifest.lock.json)
 - Local package map: [.governance/package-manifest.json](.governance/package-manifest.json)
 - Canonical instructions: [AGENTS template](https://github.com/wellmanifest/new-project/blob/main/template/files/AGENTS.template.md)
+- Autonomous merge standard: [AUTONOMOUS_MERGE.md](https://github.com/wellmanifest/merge/blob/main/docs/AUTONOMOUS_MERGE.md)
 - Host contract: [agent-hosts.json](https://github.com/wellmanifest/new-project/blob/main/governance/agent-hosts.json)
 - Immutable adoption/updater: [create_adoption_lock.py](https://github.com/wellmanifest/new-project/blob/main/scripts/create_adoption_lock.py)
 - Worktree contract: [worktrees.schema.json](https://github.com/wellmanifest/worktrees/blob/main/models/worktrees.schema.json)
@@ -18,8 +19,11 @@ navigation only and are never fetched or executed by an agent.
 - Ticket lifecycle: [ticket-lifecycle.schema.json](https://github.com/wellmanifest/ticket-lifecycle/blob/main/standard/ticket-lifecycle.schema.json)
 - Policy DSL: [POLICY_DSL.md](https://github.com/wellmanifest/policy-dsl/blob/main/spec/POLICY_DSL.md)
 - Logs contract: [logs.contract.json](https://github.com/wellmanifest/logs/blob/main/contracts/logs.contract.json)
+- Docs contract: [wellmanifest/docs POLICY.md](https://github.com/wellmanifest/docs/blob/main/docs/standard/POLICY.md)
 - Agent contract: [agent.schema.json](https://github.com/wellmanifest/agent/blob/main/standard/agent.schema.json)
 - LLM policy boundary: [wellmanifest/llm README](https://github.com/wellmanifest/llm/blob/main/README.md)
+- Session recovery: [session-recovery.schema.json](https://github.com/wellmanifest/session-recovery/blob/main/standard/session-recovery.schema.json)
+- Embedded SemVer & Heterogeneous Fleet: [embedded-release.schema.json](https://github.com/wellmanifest/semver/blob/main/schemas/embedded-release.schema.json)
 - Offer pointer: [wellmanifest/offer README](https://github.com/wellmanifest/offer/blob/main/README.md)
 - Brand pointer: [wellmanifest/brand README](https://github.com/wellmanifest/brand/blob/main/README.md)
 
@@ -45,7 +49,7 @@ files until a repository's protected CI adoption canary succeeds.
 This target repository follows `wellmanifest/new-project` policy-as-code.
 
 HOME vs ADOPT: wellmanifest owns standards; product CLI/daemons HOME in
-`subactor` or `semcod`. "w ramach wellmanifest" means ADOPT packs such as
+`subactor`, `semcod`, `paxlet-com` or `dockuri`. "w ramach wellmanifest" means ADOPT packs such as
 `wellmanifest/{new-project,dsl,logs}`, not HOME wellmanifest. For
 SERVICE/FEATURE that create a repo, fill `intent.json` `placement`
 (`home`, `shape`, `runtimeOwner`, `adopt`) in WAIT_FOR_APPROVAL.
@@ -60,6 +64,16 @@ authorized work, read-only assistance, accepted fenced handoff or serialization.
 A new ticket needs a free scope and WIP capacity. Recheck owner, intent, current
 state and controller fencing before writing. `--force-new` is not a bypass.
 Unknown ownership or remote/independent-clone state must not be guessed.
+Run `.governance/idle_takeover.py observe` and read
+`.subactor/cache/autonomy-board.md` (owner, idle time, canonical worktree path
+and links to project, branch, README, PR and issues for every ticket). A ticket
+with no activity for `coordination.idleTakeover.idleMinutes` is
+`IDLE_TAKEOVER_ELIGIBLE`; continue it only through `idle_takeover.py takeover`
+(`GOV-IDLE-TAKEOVER`). Take the ticket, branch, `worktreePath`, `leasePath` and
+`writerEnvironment` only from that JSON result and work only inside
+`<primaryCheckout>/.worktrees/<ticket>--<slug>` (wellmanifest/worktrees v5):
+never create, move or hand-write a worktree or lease, never treat a linked
+worktree as the primary checkout, and stop on the first non-zero exit.
 
 1. Read `.governance/manifest.json`, `TODO.md`, `project/TICKETS.md` and the
    active ticket.
@@ -151,8 +165,10 @@ Unknown ownership or remote/independent-clone state must not be guessed.
    either a `User` login is in protected `trusted-reviewers` or a `Bot` login
    is in the separate protected `trusted-validator-apps` input. Never trust an
    arbitrary Bot review.
-11a. **USE LOCAL ONEDEV AND THE INDEPENDENT VALIDATOR.** For `semcod/*` and
-   `subactor/*`, follow [.governance/docs/LOCAL_CI_PUBLICATION.md](.governance/docs/LOCAL_CI_PUBLICATION.md).
+11a. **USE LOCAL ONEDEV AND THE INDEPENDENT VALIDATOR.** For every repository,
+   follow [.governance/docs/LOCAL_CI_PUBLICATION.md](.governance/docs/LOCAL_CI_PUBLICATION.md).
+   This is the default for all owners; only `.governance/local-ci-publication.json`
+   with `scope.mode: "restricted"` narrows it, and never grants authority.
    Resolve the protected repository profile, observe the current OneDev
    head/base receipt and reuse any existing local reconciliation result.
    Invoke the trusted `subactor/validator-agent/bin/run-local-direct-pr.sh`
@@ -267,6 +283,30 @@ Markdown approval is an audit note, not trusted merge approval. Required
 merge approval comes from the repository's protected review, attestation and
 ruleset boundary.
 
+## Project-bound development execution
+
+Before running Python or pytest, select the independently approved full Wellman
+runtime and verify its source pin and `run --help` capability. Use
+`<approved-tool-venv>/bin/wellman run --root <ticket-checkout> -- python -m pytest ...`
+or the executor's enrolled SDK adapter. Reuse the canonical `wellman.execution`
+implementation; do not copy admission logic into project scripts. The static
+checker is the separate `wellman-governance` command and cannot mediate a child
+process. Never select a runtime merely because a command named `wellman` is on PATH.
+
+The child cwd, candidate source, interpreter association and development
+temp/cache must bind to that Git checkout. Prepare its local `.venv` first.
+Reuse of the same repository's registered primary `.venv` must be explicit;
+another project's mutable environment is not a fallback. Development scratch
+belongs in the checkout's ignored private `.subactor/cache/`. Immutable tools,
+protected CI scratch and external receipt stores require distinct declared roles,
+pins and ownership; their location alone neither grants nor denies authority.
+
+Missing enrollment or a missing/mismatched execution receipt is a prerequisite
+to repair, never evidence of successful execution. Preserve the real command,
+stdout/stderr and exit status. A static governance PASS, a local execution
+observation or these instructions do not establish universal shell/IDE mediation,
+a filesystem sandbox, a writer lease or independent publication approval.
+
 ## Bounded session controls
 
 Every implementation session is bounded by the ticket's `maxActiveMinutes` and
@@ -274,3 +314,35 @@ must create a `checkpoint` before a context, tool or process boundary. On a
 deterministic failure or unresolved ownership, write a concise `handoff` with
 the next observable action and `stop`; do not retry the same failed path
 indefinitely.
+
+<!-- wellmanifest:protected-delivery:start -->
+## Protected delivery and continuity
+
+Passing tests is necessary, but never grants review or merge authority.
+When publication is authorized, invoke the repository's declared protected
+delivery controller and independent Validator. Approval must bind the exact
+repository, PR, HEAD, ticket and trusted actor; only the protected controller
+may merge after all required gates and trusted approval succeed.
+
+Never self-approve, rotate reviewer accounts, bypass branch protection, or
+use an administrative token or browser session to evade a review or API limit.
+On quota exhaustion, preserve the exact-head checkpoint and signed review
+progress, then resume the same authorized transport after the limit resets.
+A model verdict, local PASS, or Markdown instruction is not approval evidence.
+
+If a conflicting upstream change requires rebuilding the ticket, revalidate
+ownership and intent first, then obtain fresh validation for the resulting
+HEAD. Keep the reviewed HEAD frozen through approval and merge.
+
+Review and publication retain the declared WIP limits. Cleanup requires
+verified integration, released ownership, and an exact-path audit of dirty
+state and HEAD reachability. Preserve unknown or unique data; never force
+removal merely to clear a governance lock.
+
+When CI, OneDev, Validator or controllers fail or stall, an authenticated
+human owner may steer manually and merge directly
+(`wellmanifest/merge@95f3cd62`, `wellmanifest/autonomy@22a04550`). Never
+auto-revert human manual merges; record them distinctly as
+`manual-owner-override` (never as `autonomous-validator-proof`). This
+human-owner exception never grants an AI agent review or merge authority.
+<!-- wellmanifest:protected-delivery:end -->

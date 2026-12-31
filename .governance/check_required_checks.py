@@ -22,6 +22,27 @@ from collections import defaultdict
 from pathlib import Path
 
 SCHEMA = "new-project.required-checks/v1"
+DRIFT_REPORT_SCHEMA = "new-project.required-checks-drift-report/v1"
+RUNBOOK_PATH = "error/GOV-REQUIRED-CHECKS.md"
+CANONICAL_SOURCE_ORDER = ("declaration", "workflow", "validator_registry", "github_ruleset")
+SOURCE_OWNERS = {
+    "declaration": {
+        "owner": "repository-governance",
+        "system": "required-checks.json",
+    },
+    "workflow": {
+        "owner": "repository-ci",
+        "system": ".github/workflows/*.yml",
+    },
+    "validator_registry": {
+        "owner": "subactor/validator-agent",
+        "system": "config/direct-pr-registry.json",
+    },
+    "github_ruleset": {
+        "owner": "github-repository-admin",
+        "system": "GitHub ruleset main-governance-protection",
+    },
+}
 JOB_LINE = re.compile(r"^  ([A-Za-z0-9][A-Za-z0-9_-]*):\s*(?:#.*)?$")
 JOB_NAME_LINE = re.compile(r"^    name:\s*(.+?)\s*$")
 
@@ -32,10 +53,21 @@ def repo_root() -> Path:
 
 def yaml_scalar(raw: str) -> str:
     value = raw.strip()
+    if value.startswith('"'):
+        try:
+            decoded, end = json.JSONDecoder().raw_decode(value)
+        except json.JSONDecodeError as exc:
+            raise SystemExit('unsupported double-quoted workflow scalar') from exc
+        if value[end:].strip() and not value[end:].lstrip().startswith('#'):
+            raise SystemExit('invalid trailing workflow scalar content')
+        return decoded
+    if value.startswith("'"):
+        match = re.fullmatch(r"'((?:[^']|'')*)'\s*(?:#.*)?", value)
+        if match is None:
+            raise SystemExit('unsupported single-quoted workflow scalar')
+        return match.group(1).replace("''", "'")
     if " #" in value:
         value = value.split(" #", 1)[0].rstrip()
-    if len(value) >= 2 and value[0] in {"'", '"'} and value[-1] == value[0]:
-        return value[1:-1]
     return value
 
 
@@ -90,16 +122,57 @@ def declared_checks(data: dict) -> list[tuple[str, str]]:
     return [(name, workflow) for name in names]
 
 
+def external_check_names(data: dict) -> list[str]:
+    """Declare the existing OneDev producer; never infer or execute a check.
+
+    Keep this vocabulary closed so a hosted job cannot be moved outside the
+    workflow comparison by adding arbitrary provider metadata.
+    """
+    bindings = data.get("externalChecks", [])
+    if not isinstance(bindings, list):
+        raise SystemExit("externalChecks must be a list")
+    if bindings and "requiredChecks" in data:
+        raise SystemExit("externalChecks requires workflowFile+requiredCheckNames")
+    names: list[str] = []
+    required = [name for name, _workflow in declared_checks(data)]
+    for binding in bindings:
+        if binding != {"name": "onedev/local-verify", "provider": "onedev"}:
+            raise SystemExit("unsupported external check binding; expected the protected OneDev context")
+        name = binding["name"]
+        if name in names or required.count(name) != 1:
+            raise SystemExit("external check must be declared exactly once in requiredCheckNames and externalChecks")
+        names.append(name)
+    return names
+
+
 def load_source(path: Path) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or data.get("schema") != SCHEMA:
         raise SystemExit(f"unsupported required-checks schema in {path}")
     declared_checks(data)
+    external_check_names(data)
     return data
 
 
-def workflow_job_names(workflow_path: Path) -> list[str]:
+def workflow_job_names(workflow_path: Path, root: Path | None = None) -> list[str]:
     text = workflow_path.read_text(encoding="utf-8")
+    active = '\n'.join(line for line in text.splitlines() if not line.lstrip().startswith('#'))
+    if re.search(r'^    (?:uses:|[\'\"]uses[\'\"]:)|^  [A-Za-z0-9][A-Za-z0-9_-]*:\s*\{.*\buses\b', active, re.M):
+        # Both scripts are managed package members. Direct-job-only fixtures
+        # keep their standalone checker behavior without requiring this import.
+        import importlib.util
+        generator_path = Path(__file__).resolve().with_name('generate_required_checks.py')
+        spec = importlib.util.spec_from_file_location('required_checks_resolver', generator_path)
+        if spec is None or spec.loader is None:
+            raise SystemExit('managed reusable workflow resolver is missing')
+        generator = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(generator)
+        callers: list[str] = []
+        names = generator.resolved_checks_text(
+            text, generator.reusable_sources(root or workflow_path.parents[2]), callers)
+        if callers:
+            raise SystemExit('unresolved reusable workflow callers: ' + ', '.join(callers))
+        return names
     lines = text.splitlines()
     in_jobs = False
     jobs: list[str] = []
@@ -210,13 +283,18 @@ def check_instance_identity(root: Path, data: dict, source_path: Path) -> list[s
     declared = data.get("repository")
     if not isinstance(declared, str) or not declared:
         return []
+    own = own_identity(root)
     if declared == UNRESOLVED_ADOPTER:
+        # The managed updater is the only writer of the adoption lock, so the
+        # remedy is a rerun that binds the detected name, never a manual edit.
+        detected = (f"detected {own!r}; rerun" if own else
+                    "no origin remote detected; add it or pass --repository OWNER/NAME and rerun")
         return [
             f"{source_path} still carries the unadapted template identity "
-            f"{UNRESOLVED_ADOPTER!r}; set repository, workflowFile and the check "
-            "names this repository's own workflows publish"
+            f"{UNRESOLVED_ADOPTER!r}; {detected} the managed updater "
+            "(create_adoption_lock.py --target-root . --source-revision <locked "
+            "sourceRevision> --upgrade) to bind it to the repository's own workflow checks"
         ]
-    own = own_identity(root)
     if own is None or declared.casefold() == own.casefold():
         return []
     return [
@@ -250,7 +328,7 @@ def source_for_check(root: Path, source_override: Path | None) -> Path | None:
     return source_path
 
 
-def print_check_success(root, source_path, required_names, published_names) -> None:
+def print_check_success(root, source_path, required_names, published_names, external_names=()) -> None:
     try:
         source_label = source_path.relative_to(root)
     except ValueError:
@@ -259,7 +337,125 @@ def print_check_success(root, source_path, required_names, published_names) -> N
         "required-checks gate OK: "
         f"source={source_label} "
         f"required={required_names} published={published_names}"
+        + (f" external_declared={list(external_names)} external_execution=not-observed"
+           if external_names else "")
     )
+
+
+def registry_check_names(registry_path: Path, repository: str) -> list[str]:
+    """Read required_checks for one repository from Validator direct-pr-registry.json."""
+    try:
+        data = json.loads(registry_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"cannot read validator registry {registry_path}: {exc}") from exc
+    repos = data.get("repositories") if isinstance(data, dict) else None
+    if not isinstance(repos, dict):
+        raise SystemExit(f"validator registry {registry_path} missing 'repositories' mapping")
+    entry = repos.get(repository)
+    if entry is None:
+        matched = next((v for k, v in repos.items() if k.casefold() == repository.casefold()), None)
+        entry = matched
+    if not isinstance(entry, dict):
+        raise SystemExit(f"repository {repository!r} not found in validator registry {registry_path}")
+    raw_checks = entry.get("required_checks")
+    if raw_checks is None:
+        raw_checks = entry.get("requiredChecks")
+    if not isinstance(raw_checks, list) or not all(isinstance(c, str) and c.strip() for c in raw_checks):
+        raise SystemExit(f"invalid required_checks for {repository!r} in {registry_path}")
+    return sorted(set(raw_checks))
+
+
+def ruleset_check_names(ruleset_path: Path, *, ruleset_name: str = "main-governance-protection") -> list[str]:
+    """Read required status check contexts from an exported GitHub ruleset JSON."""
+    try:
+        data = json.loads(ruleset_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"cannot read ruleset snapshot {ruleset_path}: {exc}") from exc
+    if isinstance(data, list):
+        chosen = next(
+            (item for item in data if isinstance(item, dict) and item.get("name") == ruleset_name),
+            None,
+        )
+        if chosen is None:
+            raise SystemExit(f"ruleset {ruleset_name!r} not found in {ruleset_path}")
+        data = chosen
+    if not isinstance(data, dict):
+        raise SystemExit(f"unsupported ruleset JSON in {ruleset_path}")
+    rules = data.get("rules")
+    if not isinstance(rules, list):
+        raise SystemExit(f"ruleset {ruleset_path} missing 'rules' list")
+    contexts: list[str] = []
+    for rule in rules:
+        if not isinstance(rule, dict) or rule.get("type") != "required_status_checks":
+            continue
+        params = rule.get("parameters") or {}
+        for item in params.get("required_status_checks") or []:
+            ctx = item.get("context") if isinstance(item, dict) else None
+            if isinstance(ctx, str) and ctx.strip():
+                contexts.append(ctx)
+    return sorted(set(contexts))
+
+
+def compare_sources(
+    repository: str,
+    sources: dict[str, dict],
+    *,
+    external_names: list[str] | tuple[str, ...] = (),
+) -> list[dict]:
+    """Compare every pair of observed required-check sources and name repair owners."""
+    ext_set = set(external_names)
+    present = [name for name in CANONICAL_SOURCE_ORDER if name in sources]
+    drifts: list[dict] = []
+    for idx, left_name in enumerate(present):
+        for right_name in present[idx + 1:]:
+            left_info = sources[left_name]
+            right_info = sources[right_name]
+            left_set = set(left_info["checks"])
+            right_set = set(right_info["checks"])
+            # External contexts (e.g. onedev/local-verify) are not GitHub workflow jobs.
+            if "workflow" in (left_name, right_name):
+                left_set -= ext_set
+                right_set -= ext_set
+            missing_in_right = sorted(left_set - right_set)
+            extra_in_right = sorted(right_set - left_set)
+            if not missing_in_right and not extra_in_right:
+                continue
+            owners = sorted({left_info["owner"], right_info["owner"]})
+            drifts.append({
+                "pair": f"{left_name}->{right_name}",
+                "repository": repository,
+                "missingInRight": missing_in_right,
+                "extraInRight": extra_in_right,
+                "leftSource": {
+                    "name": left_name,
+                    "owner": left_info["owner"],
+                    "location": left_info["location"],
+                },
+                "rightSource": {
+                    "name": right_name,
+                    "owner": right_info["owner"],
+                    "location": right_info["location"],
+                },
+                "repairOwners": owners,
+                "runbook": RUNBOOK_PATH,
+            })
+    return drifts
+
+
+def format_drift_report(report: dict) -> str:
+    if report["ok"]:
+        return (
+            f"required-checks drift OK: repository={report['repository']} "
+            f"sources={sorted(report['sources'])}"
+        )
+    lines = [f"required-checks drift FAILED: repository={report['repository']}"]
+    for item in report["drifts"]:
+        lines.append(
+            f"  - [{item['pair']}] owners={item['repairOwners']} "
+            f"missing_in_right={item['missingInRight']} extra_in_right={item['extraInRight']} "
+            f"({item['leftSource']['location']} vs {item['rightSource']['location']}; see {item['runbook']})"
+        )
+    return "\n".join(lines)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -282,6 +478,29 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="override path to a single workflow YAML",
     )
+    parser.add_argument(
+        "--registry",
+        type=Path,
+        default=None,
+        help="optional Validator direct-pr-registry.json snapshot for drift detection",
+    )
+    parser.add_argument(
+        "--ruleset",
+        type=Path,
+        default=None,
+        help="optional GitHub ruleset JSON snapshot (main-governance-protection) for drift detection",
+    )
+    parser.add_argument(
+        "--repository",
+        default=None,
+        help="override OWNER/NAME key when looking up Validator registry",
+    )
+    parser.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="output format (default: text)",
+    )
     args = parser.parse_args(argv)
     root = args.root.resolve() if args.root else repo_root()
     source_path = source_for_check(root, args.source)
@@ -294,38 +513,98 @@ def main(argv: list[str] | None = None) -> int:
         for message in identity_errors:
             print(f"  - {message}", file=sys.stderr)
         return 1
-    pairs = declared_checks(data)
+    all_pairs = declared_checks(data)
+    external_names = external_check_names(data)
+    pairs = [(name, workflow) for name, workflow in all_pairs if name not in external_names]
+    if not pairs:
+        raise SystemExit("workflowFile declaration must retain its hosted check names")
     if args.workflow is not None:
         workflow_path = args.workflow
         if not workflow_path.is_file():
             print(f"workflow file not found: {workflow_path}", file=sys.stderr)
             return 2
         required = [name for name, _workflow in pairs]
-        published = workflow_job_names(workflow_path)
+        published = workflow_job_names(workflow_path, root)
         errors = compare(required, published)
         published_names = published
+        workflow_locations = [str(workflow_path)]
     else:
         by_workflow: dict[str, list[str]] = defaultdict(list)
         for name, workflow in pairs:
             by_workflow[workflow].append(name)
         errors = []
         published_names: list[str] = []
+        workflow_locations: list[str] = []
         for workflow, required in by_workflow.items():
             workflow_path = root / workflow
             if not workflow_path.is_file():
                 print(f"workflow file not found: {workflow_path}", file=sys.stderr)
                 return 2
-            published = workflow_job_names(workflow_path)
+            workflow_locations.append(workflow)
+            published = workflow_job_names(workflow_path, root)
             published_names.extend(published)
             errors.extend(compare(required, published))
+    required_names = [name for name, _workflow in all_pairs]
+    repository = (
+        args.repository
+        or (data.get("repository") if isinstance(data.get("repository"), str) else None)
+        or own_identity(root)
+        or "unresolved/repository"
+    )
+    try:
+        source_label = str(source_path.relative_to(root))
+    except ValueError:
+        source_label = str(source_path)
+
+    if args.registry is not None or args.ruleset is not None or args.format == "json":
+        sources: dict[str, dict] = {
+            "declaration": {
+                "owner": SOURCE_OWNERS["declaration"]["owner"],
+                "location": source_label,
+                "checks": sorted(set(required_names)),
+            },
+            "workflow": {
+                "owner": SOURCE_OWNERS["workflow"]["owner"],
+                "location": ", ".join(workflow_locations),
+                "checks": sorted(set(published_names)),
+            },
+        }
+        if args.registry is not None:
+            sources["validator_registry"] = {
+                "owner": SOURCE_OWNERS["validator_registry"]["owner"],
+                "location": str(args.registry),
+                "checks": registry_check_names(args.registry, repository),
+            }
+        if args.ruleset is not None:
+            sources["github_ruleset"] = {
+                "owner": SOURCE_OWNERS["github_ruleset"]["owner"],
+                "location": str(args.ruleset),
+                "checks": ruleset_check_names(args.ruleset),
+            }
+        drifts = compare_sources(repository, sources, external_names=external_names)
+        drift_report = {
+            "schema": DRIFT_REPORT_SCHEMA,
+            "repository": repository,
+            "externalDeclared": list(external_names),
+            "sources": sources,
+            "drifts": drifts,
+            "ok": not errors and not drifts,
+            "workflowErrors": errors,
+        }
+        if args.format == "json":
+            print(json.dumps(drift_report, indent=2))
+            return 0 if drift_report["ok"] else 1
+        if drifts:
+            print(format_drift_report(drift_report), file=sys.stderr)
+            return 1
+
     if errors:
         print("required-checks gate FAILED:", file=sys.stderr)
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
-    required_names = [name for name, _workflow in pairs]
     if __name__ == "__main__":
-        print_check_success(root, source_path, required_names, published_names)
+        print_check_success(root, source_path, required_names, published_names, external_names)
     return 0
 
 

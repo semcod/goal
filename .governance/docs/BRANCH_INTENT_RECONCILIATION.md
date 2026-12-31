@@ -34,6 +34,42 @@ the decision about a Git ref.
    operation receipt and the linked residual-work disposition. Follow the
    existing worktree/branch cleanup and protected publication procedures.
 
+## Retire a leftover ticket branch
+
+Use this when an unmerged ticket branch has no open pull request, worktree or live lease, and
+the owner decided to discard it. Without a merged decision, `GOV-CHANGE-LEASE-004` keeps the ref.
+
+1. Create a Git bundle of the branch, the reconciliation report and its evidence.
+2. Add the owner's decision to `.governance/branch-retirements.json` in a normal pull request:
+
+```json
+{
+  "schema": "new-project.branch-retirements/v1",
+  "repository": "owner/name",
+  "retirements": [{
+    "ref": "refs/heads/ticket/001-example",
+    "sha": "<full commit>",
+    "archiveSha256": "<sha256 of the bundle>",
+    "reportSha256": "<sha256 of the report>",
+    "decision": {"actor": "owner:<name>", "disposition": "discard",
+                 "reference": "<where the owner decided>", "decidedAt": "2026-12-30T09:00:00Z"}
+  }]
+}
+```
+
+3. After independent review and merge, run the check. Add `--execute --receipt <new file>` to delete:
+
+```bash
+python3 .governance/retire_ticket_branch.py --root . --ref refs/heads/ticket/001-example \
+  --sha <full commit> --archive leftover.bundle --report report.json \
+  --observation observation.json --evidence-root evidence
+```
+
+Only a record on a declared target branch of `origin` counts. The tool restores the archive,
+compares content evidence with both commits, and rechecks the tip, pull requests, worktree and
+lease immediately before the push. The pre-push hook accepts the same record and nothing weaker.
+An agent may prepare the record, but its `actor` must be the owner who decided.
+
 ## Read-only conformance boundary
 
 The managed checker validates a report against an independently acquired

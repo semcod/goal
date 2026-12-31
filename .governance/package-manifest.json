@@ -2,6 +2,54 @@
   "schema": "new-project.package-manifest/v1",
   "files": [
     {
+      "source": "scripts/bootstrap_adoption_split.py",
+      "target": ".governance/bootstrap_adoption_split.py",
+      "strategy": "managed",
+      "executable": true
+    },
+    {
+      "source": "scripts/bootstrap_packaging_scope.py",
+      "target": ".governance/bootstrap_packaging_scope.py",
+      "strategy": "managed",
+      "executable": true
+    },
+    {
+      "source": "scripts/legacy_terminal_retirement.py",
+      "target": ".governance/legacy_terminal_retirement.py",
+      "strategy": "managed",
+      "executable": true
+    },
+    {
+      "source": "scripts/terminal_lease_release.py",
+      "target": ".governance/terminal_lease_release.py",
+      "strategy": "managed",
+      "executable": true
+    },
+    {
+      "source": "scripts/owner_handoff.py",
+      "target": ".governance/owner_handoff.py",
+      "strategy": "managed",
+      "executable": true
+    },
+    {
+      "source": "scripts/snapshot_allocation.py",
+      "target": ".governance/snapshot_allocation.py",
+      "strategy": "managed",
+      "executable": false
+    },
+    {
+      "source": "scripts/ticket_recovery.py",
+      "target": ".governance/ticket_recovery.py",
+      "strategy": "managed",
+      "executable": false
+    },
+    {
+      "source": "scripts/ticket_restoration.py",
+      "target": ".governance/ticket_restoration.py",
+      "strategy": "managed",
+      "executable": false
+    },
+    {
       "source": "scripts/work_start_check.py",
       "target": ".governance/work_start_check.py",
       "strategy": "managed",
@@ -170,6 +218,18 @@
       "executable": false
     },
     {
+      "source": "error/GOV-HOST-MERGE.md",
+      "target": ".governance/error/GOV-HOST-MERGE.md",
+      "strategy": "managed",
+      "executable": false
+    },
+    {
+      "source": "error/GOV-PUSH.md",
+      "target": ".governance/error/GOV-PUSH.md",
+      "strategy": "managed",
+      "executable": false
+    },
+    {
       "source": "error/GOV-APPROVAL.md",
       "target": ".governance/error/GOV-APPROVAL.md",
       "strategy": "managed",
@@ -224,6 +284,18 @@
       "executable": false
     },
     {
+      "source": "error/GOV-PHYS.md",
+      "target": ".governance/error/GOV-PHYS.md",
+      "strategy": "managed",
+      "executable": false
+    },
+    {
+      "source": "governance/physical-contracts.schema.json",
+      "target": ".governance/physical-contracts.schema.json",
+      "strategy": "managed",
+      "executable": false
+    },
+    {
       "source": "subprojects/change-lease/change-lease.schema.json",
       "target": ".governance/change-lease.schema.json",
       "strategy": "managed",
@@ -254,6 +326,18 @@
       "executable": true
     },
     {
+      "source": "scripts/idle_takeover.py",
+      "target": ".governance/idle_takeover.py",
+      "strategy": "managed",
+      "executable": true
+    },
+    {
+      "source": "error/GOV-IDLE-TAKEOVER.md",
+      "target": ".governance/error/GOV-IDLE-TAKEOVER.md",
+      "strategy": "managed",
+      "executable": false
+    },
+    {
       "source": "error/GOV-INTENT.md",
       "target": ".governance/error/GOV-INTENT.md",
       "strategy": "managed",
@@ -276,6 +360,18 @@
       "target": ".governance/work_continuity.py",
       "strategy": "managed",
       "executable": true
+    },
+    {
+      "source": "scripts/continuity_namespace.py",
+      "target": ".governance/continuity_namespace.py",
+      "strategy": "managed",
+      "executable": false
+    },
+    {
+      "source": "docs/information/continuity-namespaces.md",
+      "target": ".governance/docs/information/continuity-namespaces.md",
+      "strategy": "managed",
+      "executable": false
     },
     {
       "source": "scripts/ticket_input.py",
@@ -302,7 +398,7 @@
       "executable": true
     },
     {
-      "source": "worktree-guard.yaml",
+      "source": "template/files/worktree-guard.template.yaml",
       "target": "worktree-guard.yaml",
       "strategy": "managed",
       "executable": false
@@ -356,6 +452,24 @@
       "executable": true
     },
     {
+      "source": "scripts/ticket_index_merge_driver.py",
+      "target": ".governance/ticket_index_merge_driver.py",
+      "strategy": "managed",
+      "executable": true
+    },
+    {
+      "source": "scripts/prune_merged_worktrees.py",
+      "target": ".governance/prune_merged_worktrees.py",
+      "strategy": "managed",
+      "executable": true
+    },
+    {
+      "source": "template/files/.gitattributes",
+      "target": ".gitattributes",
+      "strategy": "seed",
+      "executable": false
+    },
+    {
       "source": "governance/intent.schema.json",
       "target": ".governance/intent.schema.json",
       "strategy": "managed",
@@ -404,8 +518,32 @@
       "executable": true
     },
     {
+      "source": "scripts/policy_dsl_check.py",
+      "target": ".governance/policy_dsl_check.py",
+      "strategy": "managed",
+      "executable": false
+    },
+    {
+      "source": "governance/policy-dsl.lock.json",
+      "target": ".governance/policy-dsl.lock.json",
+      "strategy": "managed",
+      "executable": false
+    },
+    {
+      "source": "scripts/repository_policy.py",
+      "target": ".governance/repository_policy.py",
+      "strategy": "managed",
+      "executable": true
+    },
+    {
       "source": "template/files/new-project-governance.workflow.yml",
       "target": ".github/workflows/new-project-governance.yml",
+      "strategy": "managed",
+      "executable": false
+    },
+    {
+      "source": "template/files/new-project-branch-hygiene.workflow.yml",
+      "target": ".github/workflows/new-project-branch-hygiene.yml",
       "strategy": "managed",
       "executable": false
     },
@@ -494,6 +632,18 @@
       "executable": true
     },
     {
+      "source": "template/files/commit-msg.template.sh",
+      "target": ".githooks/commit-msg",
+      "strategy": "managed",
+      "executable": true
+    },
+    {
+      "source": "template/files/pre-push.template.sh",
+      "target": ".githooks/pre-push",
+      "strategy": "managed",
+      "executable": true
+    },
+    {
       "source": "scripts/precommit_standard_update.py",
       "target": ".governance/precommit_standard_update.py",
       "strategy": "managed",
@@ -578,6 +728,12 @@
       "executable": false
     },
     {
+      "source": "scripts/retire_ticket_branch.py",
+      "target": ".governance/retire_ticket_branch.py",
+      "strategy": "managed",
+      "executable": false
+    },
+    {
       "source": "governance/branch-intent-reconciliation.schema.json",
       "target": ".governance/branch-intent-reconciliation.schema.json",
       "strategy": "managed",
@@ -620,9 +776,57 @@
       "executable": false
     },
     {
+      "source": "governance/managed-copies.json",
+      "target": ".governance/managed-copies.json",
+      "strategy": "managed",
+      "executable": false
+    },
+    {
       "source": "error/GOV-ARCHITECTURE-001.md",
       "target": ".governance/error/GOV-ARCHITECTURE-001.md",
       "strategy": "managed",
+      "executable": false
+    },
+    {
+      "source": "governance/reusable-workflows.schema.json",
+      "target": ".governance/reusable-workflows.schema.json",
+      "strategy": "managed",
+      "executable": false
+    },
+    {
+      "source": "error/GOV-VERSION.md",
+      "target": ".governance/error/GOV-VERSION.md",
+      "strategy": "managed",
+      "executable": false
+    },
+    {
+      "source": "governance/standard-adoption-plan.schema.json",
+      "target": ".governance/standard-adoption-plan.schema.json",
+      "strategy": "managed",
+      "executable": false
+    },
+    {
+      "source": "governance/standard-propagation-request.schema.json",
+      "target": ".governance/standard-propagation-request.schema.json",
+      "strategy": "managed",
+      "executable": false
+    },
+    {
+      "source": "scripts/seed_baseline.py",
+      "target": ".governance/seed_baseline.py",
+      "strategy": "managed",
+      "executable": true
+    },
+    {
+      "source": "scripts/controller_store_compaction.py",
+      "target": ".governance/controller_store_compaction.py",
+      "strategy": "managed",
+      "executable": true
+    },
+    {
+      "source": "template/files/cache.template.json",
+      "target": ".cache",
+      "strategy": "seed",
       "executable": false
     }
   ]
