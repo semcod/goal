@@ -1,0 +1,7 @@
+# Wellmanifest new-project standard git attributes
+project/TICKETS.md merge=wellmanifest-ticket-index
+TODO.md merge=wellmanifest-ticket-index
+# Managed hooks and shell entry points are digest-bound to committed LF bytes
+# and must keep LF line endings to execute on Windows checkouts.
+/.githooks/* text eol=lf
+*.sh text eol=lf
