@@ -1,0 +1,72 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-261",
+  "summary": "Update the locked internal dependencies",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-261/**",
+    "uv.lock"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "c4ba9dc1363a8e776af765fe7a50b34c142859e1",
+    "outcome": "The daily dependency check passes again, because the lock names the latest clickmd and costs.",
+    "nonGoals": [
+      "No change to the declared version ranges.",
+      "No release."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Apply the upgrade command that the check prints. costs 0.2.1 no longer depends on goal and pfix, so uv drops them and their dependencies.",
+      "components": [
+        {
+          "name": "lock-file",
+          "paths": [
+            "uv.lock"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "rollback": "Restore the previous uv.lock.",
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      }
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "uv lock --check",
+          "python -m goal dependencies --catalog CATALOG --check",
+          "python -m pytest -q tests/"
+        ],
+        "evidence": "The check reports every package as current and the suite passes."
+      }
+    ]
+  }
+}
