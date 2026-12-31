@@ -332,7 +332,10 @@ def output_final_summary(
         f"Created tag v{new_version}" if tagged else "Skipped tag creation",
         "Pushed to remote" if tagged else "Pushed to remote without tags",
     ]
-    if publish_success:
+    visibility = ctx_obj.get("publish_visibility")
+    if publish_success and visibility is not None and visibility.state == "github_only":
+        actions.append(f"Not published to the registry: {visibility.message}")
+    elif publish_success:
         actions.append(f"Published version {new_version}")
     elif publish_required:
         actions.append("Publish failed")
@@ -1415,9 +1418,13 @@ def execute_push_workflow(
         publish_change_report.skip_reason if publish_change_report else None
     )
     publish_required = ctx_obj["yes"] and not no_publish and not publish_skip_reason
-    if publish_success and _release_requires_package_assets(project_types, publish_config):
-        from goal.publish.visibility import confirm_publication
+    from goal.publish.visibility import confirm_publication, fallback_visibility
 
+    fallback = fallback_visibility() if publish_success else None
+    if fallback:
+        ctx_obj["publish_visibility"] = fallback
+        click.echo(click.style(f"Registry check: {fallback.message}", fg="yellow"))
+    elif publish_success and _release_requires_package_assets(project_types, publish_config):
         visibility = confirm_publication(project_types, new_version, publish_config)
         ctx_obj["publish_visibility"] = visibility
         click.echo(
@@ -1641,7 +1648,7 @@ def _build_publish_summary(
         if visibility is None:
             return {"status": "passed"}
         return {
-            "status": "passed",
+            "status": "github_only" if visibility.state == "github_only" else "passed",
             "registry": visibility.state,
             "detail": visibility.message,
         }

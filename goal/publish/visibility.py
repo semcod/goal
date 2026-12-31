@@ -7,6 +7,7 @@ import re
 import time
 from typing import Any, Callable, Sequence
 
+from goal.publish.github_fallback import fallback_release
 from goal.publish.state import ReleaseTarget, observe_release
 
 # About ten seconds in total: enough for a normal upload, short enough for a release run.
@@ -15,8 +16,20 @@ DELAYS = (0.0, 2.0, 3.0, 5.0)
 
 @dataclass(frozen=True)
 class Visibility:
-    state: str  # confirmed, not_visible, unknown or not_checked
+    state: str  # confirmed, not_visible, unknown, not_checked or github_only
     message: str
+
+
+def fallback_visibility() -> Visibility | None:
+    """Describe a release that a registry refused and GitHub Releases took over."""
+    release = fallback_release()
+    if release is None:
+        return None
+    return Visibility(
+        "github_only",
+        f"{release.registry} refused {release.package} {release.version}; "
+        f"the files are only on GitHub: {release.url}",
+    )
 
 
 def _uses_other_registry(config: Any) -> bool:
@@ -63,4 +76,4 @@ def confirm_publication(
     return Visibility("unknown", f"the publish step passed, but PyPI could not be read ({observation.reason}): {target.url}")
 
 
-__all__ = ["Visibility", "confirm_publication"]
+__all__ = ["Visibility", "confirm_publication", "fallback_visibility"]

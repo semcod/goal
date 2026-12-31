@@ -31,6 +31,31 @@ class GitHubReleaseConfig:
     create_on_tag: bool = False
 
 
+@dataclass(frozen=True)
+class FallbackRelease:
+    """A release whose files went to GitHub because the registry refused them."""
+
+    registry: str
+    package: str
+    version: str
+    url: str
+
+
+# Publish steps report plain success for a fallback, so that the release tag and
+# push still happen. This record lets the reports tell it from a publication.
+_fallback_release: FallbackRelease | None = None
+
+
+def fallback_release() -> FallbackRelease | None:
+    """Return the fallback used by the current publish stage, if any."""
+    return _fallback_release
+
+
+def reset_fallback_release() -> None:
+    global _fallback_release
+    _fallback_release = None
+
+
 def _publishing_section(config: Any) -> dict[str, Any]:
     if config is None:
         return {}
@@ -436,8 +461,10 @@ def try_github_fallback(
     package_name: str = "",
     config: Any = None,
     artifacts: list[Path] | None = None,
+    registry: str = "PyPI",
 ) -> bool:
-    """Attempt GitHub release when PyPI upload failed with a blocking error."""
+    """Attempt GitHub release when a registry upload failed with a blocking error."""
+    global _fallback_release
     gh_config = get_github_release_config(config)
     if gh_config is None:
         return False
@@ -446,16 +473,25 @@ def try_github_fallback(
 
     click.echo(
         click.style(
-            "  ⚠ PyPI upload blocked — deploying to GitHub Releases (parallel channel)",
+            f"  ⚠ {registry} upload blocked — deploying to GitHub Releases (parallel channel)",
             fg="yellow",
         )
     )
-    return publish_github_release(
+    if not publish_github_release(
         version,
         package_name=package_name,
         gh_config=gh_config,
         artifacts=artifacts,
+    ):
+        return False
+    owner, repo = resolve_github_repo(package_name, gh_config)
+    _fallback_release = FallbackRelease(
+        registry=registry,
+        package=package_name or repo,
+        version=version,
+        url=f"https://github.com/{owner}/{repo}/releases/tag/v{version.lstrip('v')}",
     )
+    return True
 
 
 def try_github_release_on_tag(
