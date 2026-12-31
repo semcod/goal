@@ -5,7 +5,8 @@ import click
 from goal.cli.publish import build_project, publish_project
 from goal.cli import confirm
 from goal.publish.changes import PublishChangeReport, analyze_publishable_changes
-from goal.publish.github_fallback import _publishing_section
+from goal.publish.github_fallback import _publishing_section, reset_fallback_release
+from goal.publish.visibility import fallback_visibility
 from goal.io.stdio import (
     echo_auto,
     echo_heading,
@@ -112,6 +113,7 @@ def handle_publish(
     When ``no_publish`` is set (and registry publishing is not disabled), build
     artifacts are still produced locally so manual upload can follow later.
     """
+    reset_fallback_release()
     publishing_disabled = _publishing_section(config).get("enabled") is False
     if no_publish and publishing_disabled:
         echo_status_warn("Skipping publish (--no-publish)")
@@ -176,7 +178,10 @@ def handle_publish(
         publish_success = publish_project(
             project_types, new_version, yes, config=config
         )
-        if publish_success:
+        fallback = fallback_visibility()
+        if publish_success and fallback:
+            echo_status_warn(f"Not published to the registry: {fallback.message}")
+        elif publish_success:
             echo_status_ok(f"Published version {new_version}")
         else:
             echo_status_warn(

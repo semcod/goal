@@ -326,7 +326,16 @@ def format_goal_all_summary(
         test_lines.extend(f"  - `{item}`" for item in needs_improvement)
     formatter.add_section("Test Execution", "\n".join(test_lines))
 
-    if publish_success:
+    if (
+        publish_success
+        and publish_visibility is not None
+        and publish_visibility.state == "github_only"
+    ):
+        publish_text = (
+            f"**Status:** GitHub only, not published to the registry\n\n"
+            f"{publish_visibility.message}"
+        )
+    elif publish_success:
         publish_text = f"**Status:** passed\n\nPublished `{new_version}`"
         if publish_visibility is not None:
             publish_text += (

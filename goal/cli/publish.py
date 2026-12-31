@@ -534,6 +534,7 @@ def _run_publish_command(
         else []
     )
 
+    registry = "npm" if ptype == "nodejs" else "PyPI"
     attempts = 1 + len(_RETRY_DELAYS)  # first try + retries
     for attempt in range(attempts):
         try:
@@ -567,6 +568,7 @@ def _run_publish_command(
                     package_name=package_name,
                     config=config,
                     artifacts=artifacts or None,
+                    registry=registry,
                 ):
                     return True
                 click.echo(
@@ -584,6 +586,7 @@ def _run_publish_command(
                     package_name=package_name,
                     config=config,
                     artifacts=artifacts or None,
+                    registry=registry,
                 ):
                     return True
 
@@ -639,6 +642,7 @@ def _run_publish_command(
             package_name=package_name,
             config=config,
             artifacts=artifacts or None,
+            registry=registry,
         ):
             return True
     return False
