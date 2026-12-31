@@ -1,3 +1,11 @@
+## [2.2.15] - 2026-12-31
+
+### Fixed
+- When PyPI or npm refuses an upload and only the GitHub Releases fallback
+  succeeds, Goal no longer reports the version as published. The reports name
+  the registry that refused and link the GitHub release. In the YAML report
+  `publish.status` is `github_only`.
+
 ## [2.2.14] - 2026-12-22
 
 ### Added
