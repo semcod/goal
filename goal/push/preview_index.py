@@ -14,6 +14,7 @@ from typing import Iterator
 import click
 
 from goal.git_ops import run_git
+from goal.preview import preview_mode
 
 _VARIABLES = ("GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES")
 
@@ -59,14 +60,14 @@ def preview_index() -> Iterator[bool]:
 
 
 def dry_run_sees_pending_changes(workflow):
-    """Give the dry run of ``workflow`` the same staged files as the real run."""
+    """Give the dry run of ``workflow`` the staged files of the real run, but no side effects."""
     signature = inspect.signature(workflow)
 
     @wraps(workflow)
     def wrapper(*args, **kwargs):
         if not signature.bind(*args, **kwargs).arguments.get("dry_run"):
             return workflow(*args, **kwargs)
-        with preview_index():
+        with preview_mode(), preview_index():
             return workflow(*args, **kwargs)
 
     return wrapper

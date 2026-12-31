@@ -1,5 +1,6 @@
 """A dry run must describe what the real run does (ticket-253)."""
 
+import json
 import os
 import subprocess
 
@@ -8,6 +9,8 @@ from click.testing import CliRunner
 
 from goal.cli import main, version_state
 from goal.formatter import format_push_result
+from goal.governance import delivery
+from goal.preview import preview_mode
 from goal.push.preview_index import preview_index
 
 
@@ -75,3 +78,42 @@ def test_dry_run_report_does_not_claim_a_commit():
     args = dict(project_types=["python"], files=["a.py"], stats={}, current_version="1", new_version="2", commit_msg="m")
     assert "Changes committed successfully" not in format_push_result(**args, dry_run=True)
     assert "Changes committed successfully" in format_push_result(**args)
+
+
+def test_refused_dry_run_opens_no_remediation_ticket(project, monkeypatch):
+    """A governed checkout on main is refused, but the preview leaves no trace (ticket-259)."""
+    marker = project.parent / f"{project.name}-koru-called"
+    koru = project.parent / f"{project.name}-koru"
+    koru.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+    koru.chmod(0o755)
+    monkeypatch.setenv("GOAL_KORU_EXECUTABLE", str(koru))
+    monkeypatch.delenv("GOAL_KORU_REMEDIATION", raising=False)
+    (project / ".governance").mkdir()
+    (project / ".governance/diagnostics.json").write_text(json.dumps({
+        "schema": "new-project.diagnostics/v2",
+        "codes": {"GOV-AGENT-HOST-001": {"message": "Not bound.", "remediation": "Allocate a ticket."}},
+    }))
+    (project / ".governance/agent-hosts.json").write_text("{}")
+
+    def refuse(**kwargs):
+        delivery._validate_legacy_ticket_branch(project)
+
+    monkeypatch.setattr(delivery, "validate_legacy_governance", refuse)
+
+    result = CliRunner().invoke(main, ["--dry-run", "-a", "-y"])
+    assert result.exit_code != 0
+    assert "GOV-AGENT-HOST-001" in result.output
+    assert not (project / ".planfile/.koru").exists()
+    assert not marker.exists()
+
+    CliRunner().invoke(main, ["-a", "-y"])
+    assert marker.exists()
+
+
+def test_dry_run_records_no_delivery_event(project):
+    policy = delivery.resolve_delivery_policy({}, "pull-request", all_flags=True)
+    with preview_mode():
+        delivery.record_delivery_event(policy, "publish-completion")
+    assert not (project / ".git/goal-delivery").exists()
+    delivery.record_delivery_event(policy, "publish-completion")
+    assert (project / ".git/goal-delivery/delivery-events.jsonl").is_file()
