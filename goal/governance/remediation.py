@@ -18,6 +18,7 @@ import subprocess
 from typing import Any
 
 from goal import __version__
+from goal.preview import preview_active
 
 
 _DIAGNOSTIC_CODE = re.compile(r"\bGOV-[A-Z0-9]+(?:-[A-Z0-9]+)*\b")
@@ -176,6 +177,8 @@ def publish_governance_remediation(root: Path, output: str) -> RemediationResult
     entries = _published_entries(root, output)
     if not entries:
         return RemediationResult(None, False, "no published remediation diagnostic")
+    if preview_active():
+        return RemediationResult(None, False, "dry run: no proposal written or delegated")
     # One governance failure may contain several codes. Keep one stable file per
     # code, while delegating each proposal independently for idempotent intake.
     paths: list[Path] = []

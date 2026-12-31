@@ -1,0 +1,81 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-259",
+  "summary": "Keep governance remediation out of dry runs",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-259/**",
+    "goal/governance/delivery.py",
+    "goal/governance/remediation.py",
+    "goal/preview.py",
+    "goal/push/preview_index.py",
+    "tests/test_dry_run_pending_changes.py",
+    "tests/test_governance_remediation.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "675ab21ddc52f8676ee138058ccbf87e27c34585",
+    "outcome": "A goal dry run that governance refuses shows the diagnostic but writes no proposal, calls no Koru and appends no delivery event.",
+    "complexity": "M",
+    "estimatedMinutes": 30,
+    "budgets": {
+      "maxImplementationFiles": 6,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Changing what a real run records or delegates.",
+      "Changing diagnostics or exit codes."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "The dry-run wrapper of the push workflow sets a context marker in goal.preview. The proposal publisher and the two delivery event writers check it, so their callers need no dry_run argument.",
+      "components": [
+        {
+          "name": "dry-run-side-effects",
+          "paths": [
+            "goal/governance/delivery.py",
+            "goal/governance/remediation.py",
+            "goal/preview.py",
+            "goal/push/preview_index.py",
+            "tests/test_dry_run_pending_changes.py",
+            "tests/test_governance_remediation.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "rollback": "Revert the commit; no stored state or migrations change.",
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      }
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -m pytest -q tests/test_governance_remediation.py tests/test_dry_run_pending_changes.py",
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "The tests run a refused dry run with a fake Koru and fail without the marker."
+      }
+    ]
+  }
+}

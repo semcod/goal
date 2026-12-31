@@ -22,6 +22,7 @@ from urllib.parse import urlencode, urlsplit
 import click
 
 from goal.governance.source_hub_process import run_check as _run_source_hub_check
+from goal.preview import preview_active
 
 
 DELIVERY_MODES = ("direct-main", "publish-only", "pull-request")
@@ -944,6 +945,8 @@ def _legacy_clean_default_base(root: Path) -> bool:
     rows = [line.split() for line in remote.stdout.splitlines() if line.strip()]
     if rows != [["ref:", f"refs/heads/{branch}", "HEAD"], [head, "HEAD"]]:
         return False
+    if preview_active():
+        return True
     # This is local operational evidence, never a merge approval or ticket receipt.
     event = {
         "mode": "legacy", "result": "no-change", "remote": "origin",
@@ -1770,7 +1773,9 @@ def record_delivery_event(
     head: str = "",
     cwd: Path | None = None,
 ) -> None:
-    """Append a credential-free delivery event."""
+    """Append a credential-free delivery event, unless this is only a dry run."""
+    if preview_active():
+        return
     root = _repository_root(cwd)
     commit = _git_value("rev-parse", "HEAD", cwd=root)
     branch = _git_value("branch", "--show-current", cwd=root)

@@ -7,6 +7,7 @@ import subprocess
 import pytest
 
 from goal.governance import delivery, remediation
+from goal.preview import preview_mode
 
 
 def _project(tmp_path: Path) -> Path:
@@ -175,3 +176,26 @@ def test_governance_gate_publishes_before_raising_original_failure(
 
     proposals = list((project / ".planfile/.koru/goal-remediation").glob("*.json"))
     assert len(proposals) == 1
+
+
+def test_dry_run_neither_writes_nor_delegates(tmp_path: Path, monkeypatch) -> None:
+    project = _project(tmp_path)
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        remediation.subprocess,
+        "run",
+        lambda command, **kwargs: calls.append(command)
+        or subprocess.CompletedProcess(command, 0, "", ""),
+    )
+
+    with preview_mode():
+        result = remediation.publish_governance_remediation(project, "GOV-INTENT-003 ERROR")
+    assert result.proposal_path is None
+    assert "dry run" in result.detail
+    assert calls == []
+    assert not (project / ".planfile").exists()
+
+    # The marker ends with the dry run, so a real failure still opens a proposal.
+    assert remediation.publish_governance_remediation(
+        project, "GOV-INTENT-003 ERROR"
+    ).delegated
