@@ -35,7 +35,8 @@
           "app/**",
           "lib/**",
           "test/**",
-          "tests/**"
+          "tests/**",
+          "examples/**"
         ]
       },
       "governance": {
@@ -60,7 +61,8 @@
           "scripts/install-agent-hosts.sh",
           "scripts/runtime.sh",
           "wellmanifest_governance.py",
-          "worktree-guard.yaml"
+          "worktree-guard.yaml",
+          "examples/**"
         ]
       },
       "infrastructure": {
