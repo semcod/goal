@@ -1,0 +1,75 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-262",
+  "summary": "Prepare the repository for the new-project 0.20.190 upgrade",
+  "workstream": "governance",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-262/**",
+    ".gitignore",
+    ".governance/manifest.json",
+    "examples/my-new-project/src/my-new-project/__init__.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "c4ba9dc1363a8e776af765fe7a50b34c142859e1",
+    "outcome": "The published 0.20.190 adopter and its gate accept this repository.",
+    "nonGoals": [
+      "No change to the managed standard package.",
+      "No product runtime behavior change."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Ignore only directories named .cache, because the new package installs a regular file with that name. Give examples/** an owner and set the example package to its declared version 0.1.0, because the new gate compares them.",
+      "components": [
+        {
+          "name": "upgrade-prerequisites",
+          "paths": [
+            ".gitignore",
+            ".governance/manifest.json",
+            "examples/my-new-project/src/my-new-project/__init__.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "rollback": "Revert this change.",
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      }
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "./project/governance-check.sh",
+          "python -m pytest -q tests/"
+        ],
+        "evidence": "The gate and the suite pass."
+      }
+    ]
+  }
+}
