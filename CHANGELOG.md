@@ -1,3 +1,9 @@
+## [2.2.16] - 2026-12-31
+
+### Fixed
+- `goal --dry-run` no longer opens a remediation ticket through Koru when
+  governance refuses the run, and no longer writes delivery events.
+
 ## [2.2.15] - 2026-12-31
 
 ### Fixed
