@@ -313,3 +313,59 @@ def test_validate_delivery_ready_deduplication(tmp_path, monkeypatch):
     delivery.validate_delivery_ready(policy, cwd=root)
     assert len(gate_calls) == 2
 
+
+
+def test_preview_checks_can_read_their_own_fixture_commits(tmp_path, monkeypatch):
+    import os
+
+    from goal.preview import preview_mode
+    from goal.push.preview_index import preview_index
+
+    root = _hub(tmp_path, suites=("fixture.test.sh",))
+    monkeypatch.chdir(root)
+    names = ("GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES")
+    for name in names:
+        monkeypatch.delenv(name, raising=False)
+
+    def git(*args):
+        return subprocess.check_output(["git", *args])
+
+    (root / "tests/fixture.test.sh").write_text(
+        """set -eu
+git init -q ../child
+cd ../child
+echo fixture > fixture.txt
+git add fixture.txt
+git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -qm fixture
+oid=$(git rev-parse HEAD)
+unset GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+git cat-file -e "$oid^{commit}"
+git show HEAD:fixture.txt
+""",
+        encoding="utf-8",
+    )
+    git("init", "-q")
+    git("add", "-A")
+    git("-c", "user.name=test", "-c", "user.email=test@example.invalid",
+        "-c", "commit.gpgsign=false", "commit", "-qm", "seed")
+    (root / "pending.txt").write_text("pending\n", encoding="utf-8")
+
+    def snapshot():
+        return (
+            git("status", "--porcelain"), git("show-ref"), (root / ".git/index").read_bytes(),
+            sorted(p for p in (root / ".git/objects").rglob("*") if p.is_file()),
+        )
+
+    initial = snapshot()
+    with preview_mode(), preview_index() as active:
+        assert active
+        before = {name: os.environ[name] for name in names}
+        tree = git("write-tree")
+        assert git("show", ":pending.txt") == b"pending\n"
+        result = delivery.run_source_hub_health(root, use_cache=False)
+        assert result.returncode == 0, result.stderr
+        assert result.completed_checks == 2 and "fixture" in result.stdout
+        assert {name: os.environ[name] for name in names} == before
+        assert git("write-tree") == tree
+    assert snapshot() == initial
+    assert all(name not in os.environ for name in names)

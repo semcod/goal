@@ -158,3 +158,44 @@ def test_real_slow_success_reuses_only_matching_head(tmp_path):
         "commit", "--allow-empty", "-qm", "Another head")
     changed = delivery.run_source_hub_health(root, timeout=3, use_cache=True)
     assert changed.returncode == 0 and not changed.cached
+
+
+@pytest.mark.parametrize("portable", [False, True])
+def test_check_excludes_only_temporary_preview_git_paths(tmp_path, monkeypatch, portable):
+    from types import SimpleNamespace
+
+    from goal.governance import source_hub_process
+    from goal.push.preview_index import preview_index
+
+    monkeypatch.chdir(tmp_path)
+    subprocess.run(["git", "init", "-q"], check=True)
+    names = ("GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES")
+    for name in names:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GIT_OPTIONAL_LOCKS", "0")
+    if portable:
+        # Exercise the portable subprocess.run path without changing os.name globally.
+        monkeypatch.setattr(source_hub_process, "os", SimpleNamespace(**{**vars(os), "name": "nt"}))
+
+    def observe():
+        command = [
+            sys.executable, "-c",
+            "import json, os, sys; print(json.dumps([os.getenv(k) for k in sys.argv[1:]])); sys.exit(7)",
+            *names, "GIT_OPTIONAL_LOCKS",
+        ]
+        result = source_hub_process.run_check(command, cwd=tmp_path, timeout=10)
+        assert result.returncode == 7
+        return json.loads(result.stdout)
+
+    with preview_index() as active:
+        assert active
+        parent = {key: os.environ[key] for key in names}
+        assert observe() == [None, None, None, "0"]
+        assert {key: os.environ[key] for key in names} == parent
+    assert all(key not in os.environ for key in names)
+
+    # A caller's own Git environment outside a preview must still be inherited.
+    ordinary = [str(tmp_path / filename) for filename in ("index", "objects", "alternates")]
+    for name, value in zip(names, ordinary):
+        monkeypatch.setenv(name, value)
+    assert observe() == [*ordinary, "0"]

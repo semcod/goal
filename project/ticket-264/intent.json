@@ -1,0 +1,84 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-264",
+  "summary": "Isolate nested Git fixtures from temporary object storage during a Goal publication preview (PLF-44553)",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-264/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "goal/governance/source_hub_process.py",
+    "tests/test_governance_source_hub.py",
+    "tests/test_source_hub_process.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "6e8d07f8d213dd3cfdb6c653321f76706849fcd4",
+    "targetBranch": "main",
+    "outcome": "Keep Goal's temporary dry-run Git index and object store out of repository fixtures started by the source-hub checks.",
+    "nonGoals": [
+      "Keep the Linux check set, cache contract and protected delivery policy unchanged.",
+      "No installation, release, branch refresh or change to a project store."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 35,
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 3,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Pass a private environment to the check subprocess. Preserve the parent preview, pending changes, existing timeout and process cleanup and normal execution outside a preview.",
+      "components": [
+        {
+          "name": "source-hub-process",
+          "paths": [
+            "goal/governance/source_hub_process.py",
+            "tests/test_source_hub_process.py",
+            "tests/test_governance_source_hub.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this change through a separately reviewed pull request."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_source_hub_process.py tests/test_governance_source_hub.py"
+        ],
+        "evidence": "Exercise real Git repositories, a temporary preview index and a clean child Git lookup. Check the original index, object store, refs, environment, timeout and process cleanup."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh",
+          "git diff --cached --check"
+        ],
+        "evidence": "Compare the affected bootstrap check in normal and preview execution. Require both to pass on identical source and preserve all local changes."
+      }
+    ]
+  }
+}

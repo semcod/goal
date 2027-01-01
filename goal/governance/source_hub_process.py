@@ -54,17 +54,40 @@ def _termination_guard(process):
         signal.signal(signal.SIGTERM, signal.SIG_DFL)
 
 
+def _check_environment() -> dict[str, str] | None:
+    """Let Git fixtures use their own index and objects during a Goal preview."""
+    index = os.environ.get("GIT_INDEX_FILE")
+    if not index:
+        return None
+
+    # preview_index() can also be used without the CLI's preview_mode().
+    # Match its paired temporary paths before removing any caller settings.
+    directory = Path(index).parent
+    if not (
+        directory.name.startswith("goal-dry-run-")
+        and index == str(directory / "index")
+        and os.environ.get("GIT_OBJECT_DIRECTORY") == str(directory / "objects")
+        and os.environ.get("GIT_ALTERNATE_OBJECT_DIRECTORIES")
+    ):
+        return None
+    env = os.environ.copy()
+    for key in ("GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"):
+        env.pop(key, None)
+    return env
+
+
 def run_check(command: list[str], *, cwd: Path, timeout: float):
     """Run one real check; preserve failure, timeout output and interruption."""
+    env = _check_environment()
     if os.name != "posix":
         # This contract runs Linux shell suites. Retain the existing portable
         # runner for non-POSIX callers; Windows governance uses its own CI gate.
         return subprocess.run(
-            command, cwd=cwd, capture_output=True, text=True,
+            command, cwd=cwd, env=env, capture_output=True, text=True,
             check=False, timeout=timeout,
         )
     process = subprocess.Popen(
-        command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        command, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, start_new_session=True,
     )
     with _termination_guard(process):
